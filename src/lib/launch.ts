@@ -24,6 +24,22 @@ export type ThreadPreset = {
   baseRef?: string;
 };
 
+/** The MCP project list does not mark "No project", so Quick Ask History keeps the id a launch returned. */
+const quickAskProjectKey = () => {
+  const current = origin();
+  return current ? `quick-ask-project:${current}` : undefined;
+};
+
+export async function quickAskProjectId(): Promise<string | undefined> {
+  const key = quickAskProjectKey();
+  return key ? LocalStorage.getItem<string>(key) : undefined;
+}
+
+export async function rememberQuickAskProject(projectId: string): Promise<void> {
+  const key = quickAskProjectKey();
+  if (key) await LocalStorage.setItem(key, projectId);
+}
+
 const lastPresetKey = () => {
   const current = origin();
   return current ? `last-thread-preset:${current}` : undefined;

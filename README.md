@@ -19,6 +19,7 @@ Brings T3 Code's MCP server into Raycast so you can launch, find, reply to, and 
 - **Linked environments** — Switch between your Mac and any linked machines configured under **T3 Code → Settings → Labs → Linked environments**.
 - **Native `t3code://` opening** — Open threads straight into T3 Code Desktop (`t3code://threads/...`), or switch to the hosted web app (`app.t3.codes`) in preferences.
 - **`⌘S` draft presets** — Save any environment, project, model, effort, permission, and worktree combination as a Raycast Quicklink. Opening a preset prefills the form and focuses the prompt—nothing launches until you press `⌘↵`.
+- **Quick Ask** — Type a question after an alias such as `?` and read the answer in Raycast. It runs in a new **No project** thread with that project's default model, reasoning and permissions (set them in **T3 Code → Settings → Projects → No project**). `↵` copies the answer; `⌘↵` opens the thread in T3 Code to continue with a stronger model. Answered asks are settled, so they stay out of the sidebar's Active list; **Quick Ask History** lists and searches them.
 - **Persistent Disconnect** — Running **Disconnect from T3 Code** revokes the active session and pauses automatic local reconnection until you explicitly choose **Reconnect**.
 
 ---
@@ -109,7 +110,7 @@ Set **Remote T3 Code Address (Optional)** to a remote T3 Connect URL or an `http
 - Fails closed if the local loopback PID/port listener cannot be verified via `lsof`.
 - Binds local access ceilings with SHA-256 token digest markers and isolates Keychain credentials by mode + origin.
 - Rejects HTTP redirects (`redirect: "error"`) on all OAuth and MCP traffic.
-- Never writes directly to `~/.t3/userdata` and never auto-launches threads from links or Quicklinks.
+- Never writes directly to `~/.t3/userdata` and never auto-launches threads from links or Quicklinks. **Quick Ask** starts a thread from the question you type; Raycast asks you to confirm any deeplink that opens it.
 
 Read the full architecture and vulnerability reporting policy in [SECURITY.md](SECURITY.md).
 

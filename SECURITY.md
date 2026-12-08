@@ -46,7 +46,8 @@ Every local grant records a ceiling marker binding the grant source (`cli` or `b
 ### 6. No Link-Triggered Auto-Launch
 
 - Raycast Quicklinks, deep links, and root-search prompt arguments only prefill the **Start Thread** draft form; they never launch a thread automatically.
-- Starting a thread requires an explicit **`⌘↵`** submission from the user.
+- Starting a thread from **Start Thread** requires an explicit **`⌘↵`** submission from the user.
+- **Quick Ask** is the one exception: it starts a thread from the question the user types, with the "No project" defaults set in T3 Code. Raycast asks the user to confirm any deeplink that opens it, so a link cannot start one silently.
 - Forms capture the server origin when opened (`expectedOrigin`) and reject dispatch if the target server changes before submission or mid-retry.
 - Launch requests include a deterministic idempotency key (`clientRequestId`) derived from a per-form nonce and request digest to prevent accidental duplicate launches.
 

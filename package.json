@@ -31,6 +31,28 @@
       ]
     },
     {
+      "name": "quick-ask",
+      "title": "Quick Ask",
+      "subtitle": "raycast-t3",
+      "description": "Ask T3 Code a question in a new No project thread and read the answer here. Uses No project's default model, reasoning and permissions. Give it an alias like ? for one-keystroke searches.",
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "question",
+          "placeholder": "Question",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "quick-ask-history",
+      "title": "Quick Ask History",
+      "subtitle": "raycast-t3",
+      "description": "Browse and search past Quick Ask threads, including settled ones.",
+      "mode": "view"
+    },
+    {
       "name": "search-threads",
       "title": "Search Threads",
       "subtitle": "raycast-t3",

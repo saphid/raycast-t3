@@ -18,15 +18,16 @@ import {
   runWithToast,
 } from "./ThreadForms";
 
-type View = "active" | "pinned" | "snoozed" | "settled";
+type View = "active" | "pinned" | "snoozed" | "settled" | "all";
 const VIEWS: { id: View; title: string; args: Record<string, unknown> }[] = [
   { id: "active", title: "Active", args: { settled: false, snoozed: false } },
+  { id: "all", title: "All", args: {} },
   { id: "pinned", title: "Pinned", args: {} },
   { id: "snoozed", title: "Snoozed", args: { snoozed: true } },
   { id: "settled", title: "Settled", args: { settled: true } },
 ];
 
-type ListProps = { environmentId?: string; projectId?: string; projectTitle?: string };
+type ListProps = { environmentId?: string; projectId?: string; projectTitle?: string; initialView?: View };
 
 export function ThreadList(props: ListProps) {
   const { environments, localEnvironmentId, isLoading, error, revalidate } = useEnvironments();
@@ -65,7 +66,7 @@ function EnvironmentThreads(
 ) {
   const { environments, localEnvironmentId, environmentId, switchEnvironment: setEnvironmentId } = props;
   const env = envArg(environmentId, localEnvironmentId);
-  const [view, setView] = useState<View>("active");
+  const [view, setView] = useState<View>(props.initialView ?? "active");
   const [search, setSearch] = useState("");
   const [showingDetail, setShowingDetail] = useState(false);
 

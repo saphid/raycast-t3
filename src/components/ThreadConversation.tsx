@@ -1,4 +1,5 @@
 import { Action, ActionPanel, Detail, Icon, Keyboard } from "@raycast/api";
+import { useEffect, useRef } from "react";
 
 import { useT3 } from "../lib/hooks";
 import type { Thread } from "../lib/types";
@@ -10,14 +11,48 @@ type ReadResult = { thread: Thread & { branch?: string | null; worktreePath?: st
 
 const SPEAKER: Record<string, string> = { user_message: "You", assistant_message: "Agent" };
 
-export function ThreadConversation(props: { env: Record<string, unknown>; threadId: string; url: string }) {
-  const { data, isLoading, revalidate } = useT3<ReadResult>("t3_thread_read", {
+const LIVE_REFRESH_MS = 1000;
+// "waiting" is live too: the thread needs an approval or an answer.
+const TERMINAL: ReadonlySet<string> = new Set(["completed", "failed", "interrupted", "cancelled", "rolled_back"]);
+
+export function ThreadConversation(props: {
+  env: Record<string, unknown>;
+  threadId: string;
+  url: string;
+  /** Re-read while the thread runs, so an answer appears as it is written. */
+  live?: boolean;
+  /** Once, when a live thread completes. Live mode also makes Copy Answer the primary action. */
+  onFinished?: () => void;
+}) {
+  const { data, error, isLoading, revalidate } = useT3<ReadResult>("t3_thread_read", {
     ...props.env,
     threadId: props.threadId,
     limit: 30,
     maxCharsPerItem: 8000,
   });
   const thread = data?.thread;
+  const terminal = TERMINAL.has(thread?.status ?? "");
+  const finished = useRef(false);
+  useEffect(() => {
+    if (!props.live || isLoading || error) return;
+    if (!terminal) {
+      const timer = setTimeout(revalidate, LIVE_REFRESH_MS);
+      return () => clearTimeout(timer);
+    }
+    if (thread?.status === "completed" && !finished.current) {
+      finished.current = true;
+      props.onFinished?.();
+    }
+  }, [props.live, isLoading, error, terminal, data]);
+  const answer = [...(data?.items ?? [])].reverse().find((item) => item.type === "assistant_message" && item.text);
+  const refresh = (
+    <Action
+      title="Refresh"
+      icon={Icon.ArrowClockwise}
+      shortcut={Keyboard.Shortcut.Common.Refresh}
+      onAction={revalidate}
+    />
+  );
   const body = (data?.items ?? [])
     .filter((item) => item.text)
     .map((item) => {
@@ -51,6 +86,17 @@ export function ThreadConversation(props: { env: Record<string, unknown>; thread
       }
       actions={
         <ActionPanel>
+          {/* Live mode always fills the first slot, so ⌘↵ stays on Open while the answer streams in. */}
+          {props.live ? (
+            answer?.text ? (
+              <Action.CopyToClipboard
+                title={answer.textTruncated || thread?.status !== "completed" ? "Copy Partial Answer" : "Copy Answer"}
+                content={answer.text}
+              />
+            ) : (
+              refresh
+            )
+          ) : null}
           <Action.Open title="Open in T3 Code" icon={Icon.Window} target={props.url} />
           {thread ? (
             <Action.Push
@@ -60,12 +106,7 @@ export function ThreadConversation(props: { env: Record<string, unknown>; thread
               target={<SendMessageForm env={props.env} thread={thread} onDone={revalidate} />}
             />
           ) : null}
-          <Action
-            title="Refresh"
-            icon={Icon.ArrowClockwise}
-            shortcut={Keyboard.Shortcut.Common.Refresh}
-            onAction={revalidate}
-          />
+          {props.live && !answer?.text ? null : refresh}
         </ActionPanel>
       }
     />
