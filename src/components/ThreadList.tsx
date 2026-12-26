@@ -72,16 +72,16 @@ function EnvironmentThreads(
   const scope = props.projectId ? { projectId: props.projectId } : { allProjects: true };
   const listed = useScoped(
     "threads",
-    async (args: Record<string, unknown>, allPages: boolean) => {
+    async (args: Record<string, unknown>, pinnedOnly: boolean) => {
       const threads: Thread[] = [];
       let cursor: number | null | undefined;
       // Pinned has no server filter, so it reads every page; other views show the newest 100.
-      for (let page = 0; page < (allPages ? 20 : 1); page++) {
+      for (let page = 0; page < (pinnedOnly ? 20 : 1); page++) {
         const result = await t3<{ threads: Thread[]; nextCursor: number | null }>("t3_thread_list", {
           ...args,
           ...(cursor === undefined ? {} : { cursor }),
         });
-        threads.push(...result.threads);
+        threads.push(...(pinnedOnly ? result.threads.filter((thread) => thread.pinned) : result.threads));
         cursor = result.nextCursor;
         if (cursor === null) break;
       }
@@ -98,6 +98,7 @@ function EnvironmentThreads(
   const { projects } = useProjects(env);
   const projectTitle = (id: string) => projects.find((project) => project.id === id)?.title ?? "";
 
+  // While Pinned loads, the cache can still return rows from the previous view.
   const threads = (listed.data?.threads ?? []).filter((thread) => view !== "pinned" || thread.pinned);
   const byId = new Map(threads.map((thread) => [thread.threadId, thread]));
   const environmentLabel = environments.find((entry) => entry.environmentId === environmentId)?.label;
