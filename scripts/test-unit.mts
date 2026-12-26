@@ -18,7 +18,7 @@ import {
   normalizeLocalAccess,
   readLocalServer,
 } from "../src/lib/local.ts";
-import { McpError, serverOrigin } from "../src/lib/mcp.ts";
+import { McpError, McpSession, serverOrigin } from "../src/lib/mcp.ts";
 import type { IssuedToken } from "../src/lib/oauth.ts";
 
 function makeLocal(port = 3773): LocalServer {
@@ -396,6 +396,66 @@ test("threadUrl defaults to desktop t3code:// scheme and honors web preference",
   assert.equal(h.client.threadUrl({ threadId: "t-1" }, "env-1"), "t3code://threads/env-1/t-1");
   h.setPrefs({ openThreadsIn: "web" });
   assert.equal(h.client.threadUrl({ threadId: "t-1" }, "env-1"), "https://app.t3.codes/threads/env-1/t-1");
+});
+
+test("MCP answers a ping and releases the event stream as soon as its own reply arrives", async (t) => {
+  let cancelled = false;
+  let callId: string | undefined;
+  const answers: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const message = JSON.parse(String(init.body));
+    if (message.method === "initialize") return Response.json({ id: message.id, result: {} });
+    if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (!message.method) {
+      answers.push(message);
+      return new Response(null, { status: 202 });
+    }
+    callId = message.id;
+    const events = [
+      { id: "other", result: { structuredContent: "unrelated" } },
+      { id: message.id, method: "ping" },
+      { id: message.id, result: { structuredContent: "ready" } },
+    ];
+    const stream = new ReadableStream(
+      {
+        start(controller) {
+          for (const event of events)
+            controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\r\n\r\n`));
+        },
+        pull(controller) {
+          controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+  });
+  const session = new McpSession("https://example.test/mcp", "fixture");
+  assert.equal(await session.call("t3_thread_list"), "ready");
+  assert.deepEqual(answers, [{ jsonrpc: "2.0", id: callId, result: {} }]);
+  assert.equal(cancelled, true);
+});
+
+test("MCP still answers requests after the matching error in a JSON batch", async (t) => {
+  const answers: unknown[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const message = JSON.parse(String(init.body));
+    if (message.method === "initialize") return Response.json({ id: message.id, result: {} });
+    if (message.method === "tools/call") {
+      return Response.json([
+        { id: message.id, error: { code: -32602, message: "Invalid arguments" } },
+        { id: 42, method: "ping" },
+      ]);
+    }
+    if (!message.method) answers.push(message);
+    return new Response(null, { status: 202 });
+  });
+  const session = new McpSession("https://example.test/mcp", "fixture");
+  await assert.rejects(session.call("t3_thread_list"), { code: "-32602" });
+  assert.deepEqual(answers, [{ jsonrpc: "2.0", id: 42, result: {} }]);
 });
 
 test("serverOrigin enforces HTTPS except for loopback hosts", () => {
