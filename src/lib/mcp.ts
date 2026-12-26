@@ -41,20 +41,23 @@ async function* payloadsOf(response: Response, streaming: boolean): AsyncGenerat
   }
   if (!response.body) return;
   const decoder = new TextDecoder();
-  let buffer = "";
+  let partialLine = "";
+  const data: string[] = [];
   for await (const value of response.body) {
-    buffer += decoder.decode(value, { stream: true });
-    let boundary: number;
-    while ((boundary = buffer.search(/\r?\n\r?\n/)) !== -1) {
-      const event = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary).replace(/^\r?\n\r?\n/, "");
-      const data = event
-        .split(/\r?\n/)
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trimStart())
-        .join("\n");
-      if (data !== "") yield JSON.parse(data) as Envelope;
+    // Split only the new chunk so a long data line isn't rescanned on every read.
+    const lines = decoder.decode(value, { stream: true }).split("\n");
+    const tail = lines.pop() ?? "";
+    for (const part of lines) {
+      const line = (partialLine + part).replace(/\r$/, "");
+      partialLine = "";
+      if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+      if (line === "" && data.length > 0) {
+        const payload = data.join("\n");
+        data.length = 0;
+        if (payload !== "") yield JSON.parse(payload) as Envelope;
+      }
     }
+    partialLine += tail;
   }
 }
 
