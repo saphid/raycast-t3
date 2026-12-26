@@ -86,7 +86,7 @@ function EnvironmentTasks(
     ...env,
     ...(props.projectId ? { projectId: props.projectId } : {}),
   });
-  const { projects } = useProjects(env);
+  const { projects } = useProjects(env, { execute: !props.projectId });
   const projectTitle = (id: string) => projects.find((project) => project.id === id)?.title ?? "";
 
   const common = (
@@ -225,8 +225,8 @@ function ScheduledTaskForm(props: {
   onDone: () => void;
 }) {
   const { pop } = useNavigation();
-  const { projects, isLoading } = useProjects(props.env);
   const task = props.task;
+  const { projects, isLoading } = useProjects(props.env, { execute: !task });
   const initialType: ScheduleType =
     task?.schedule.type === "interval" || task?.schedule.type === "once" ? task.schedule.type : "fixed_time";
   const [type, setType] = useState<ScheduleType>(initialType);
