@@ -31,22 +31,19 @@ type CallToolResult = {
   isError?: boolean;
 };
 
-async function* payloadsOf(response: Response): AsyncGenerator<Envelope> {
-  const type = response.headers.get("content-type") ?? "";
-  if (!type.includes("text/event-stream")) {
+async function* payloadsOf(response: Response, streaming: boolean): AsyncGenerator<Envelope> {
+  if (!streaming) {
     const text = await response.text();
     if (text.trim() === "") return;
     const parsed = JSON.parse(text) as Envelope | Envelope[];
     yield* Array.isArray(parsed) ? parsed : [parsed];
     return;
   }
-  const reader = response.body?.getReader();
-  if (!reader) return;
+  if (!response.body) return;
   const decoder = new TextDecoder();
   let buffer = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done });
+  for await (const value of response.body) {
+    buffer += decoder.decode(value, { stream: true });
     let boundary: number;
     while ((boundary = buffer.search(/\r?\n\r?\n/)) !== -1) {
       const event = buffer.slice(0, boundary);
@@ -58,7 +55,6 @@ async function* payloadsOf(response: Response): AsyncGenerator<Envelope> {
         .join("\n");
       if (data !== "") yield JSON.parse(data) as Envelope;
     }
-    if (done) return;
   }
 }
 
@@ -86,7 +82,7 @@ export class McpSession {
     };
   }
 
-  async #send(message: Envelope): Promise<Envelope[]> {
+  async #send(message: Envelope): Promise<Envelope | undefined> {
     const response = await fetch(this.endpoint, {
       method: "POST",
       headers: this.#headers(),
@@ -104,8 +100,9 @@ export class McpSession {
         response.status,
       );
     }
-    const replies: Envelope[] = [];
-    for await (const payload of payloadsOf(response)) {
+    const streaming = response.headers.get("content-type")?.includes("text/event-stream") ?? false;
+    let reply: Envelope | undefined;
+    for await (const payload of payloadsOf(response, streaming)) {
       if (payload.id !== undefined && typeof payload.method === "string") {
         // Server-to-client requests (ping, elicitation): answer so the call can finish.
         await this.#send(
@@ -115,15 +112,17 @@ export class McpSession {
         );
         continue;
       }
-      replies.push(payload);
+      if (message.id !== undefined && payload.id === message.id) {
+        if (streaming) return payload;
+        reply ??= payload;
+      }
     }
-    return replies;
+    return reply;
   }
 
   async #request(method: string, params: unknown): Promise<unknown> {
     const id = `raycast-t3-${this.#nextId++}`;
-    const replies = await this.#send({ jsonrpc: "2.0", id, method, params } as Envelope);
-    const reply = replies.find((entry) => entry.id === id);
+    const reply = await this.#send({ jsonrpc: "2.0", id, method, params } as Envelope);
     if (!reply) throw new McpError(`T3 Code sent no reply to ${method}.`);
     if (reply.error) throw new McpError(reply.error.message, undefined, String(reply.error.code));
     if (reply.result === undefined) throw new McpError(`T3 Code sent an empty reply to ${method}.`);
