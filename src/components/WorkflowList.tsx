@@ -14,10 +14,10 @@ import {
 import { useState } from "react";
 
 import { relativeTime } from "../lib/format";
-import { useEnvironments, useT3 } from "../lib/hooks";
+import { useT3 } from "../lib/hooks";
 import { newNonce, requestKey } from "../lib/launch";
 import { t3, threadUrl } from "../lib/t3";
-import type { WorkflowQuestion, WorkflowRun, WorkflowStep } from "../lib/types";
+import type { EnvironmentInfo, WorkflowQuestion, WorkflowRun, WorkflowStep } from "../lib/types";
 import { ConnectionEmptyView } from "./ConnectionEmptyView";
 import { runWithToast } from "./ThreadForms";
 
@@ -35,14 +35,9 @@ const STATUS_COLOR: Record<WorkflowRun["status"], Color> = {
 
 /** Runs on the signed-in server only: `t3_workflow` takes no environment. */
 export function WorkflowList() {
-  const {
-    localEnvironmentId,
-    isLoading: loadingEnvironments,
-    error: envError,
-    revalidate: revalidateEnvironments,
-  } = useEnvironments();
-  const environmentId = localEnvironmentId ?? "";
-  const ready = localEnvironmentId !== undefined;
+  const environment = useT3<EnvironmentInfo>("t3_environment_read");
+  const environmentId = environment.data?.environmentId ?? "";
+  const ready = Boolean(environmentId);
   const [filter, setFilter] = useState<Filter>("open");
   const runs = useT3<{ runs?: WorkflowRun[] }>(
     "t3_workflow",
@@ -54,15 +49,15 @@ export function WorkflowList() {
     { action: "questions" },
     { execute: ready },
   );
-  if (!ready && envError && !loadingEnvironments) {
+  if (!ready && environment.error && !environment.isLoading) {
     return (
       <List navigationTitle="Workflows">
-        <ConnectionEmptyView error={envError} onRetry={revalidateEnvironments} />
+        <ConnectionEmptyView error={environment.error} onRetry={environment.revalidate} />
       </List>
     );
   }
   const refresh = () => {
-    revalidateEnvironments();
+    environment.revalidate();
     runs.revalidate();
     questions.revalidate();
   };
