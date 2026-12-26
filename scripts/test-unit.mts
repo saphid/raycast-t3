@@ -25,6 +25,22 @@ function makeLocal(port = 3773): LocalServer {
   return { origin: `http://127.0.0.1:${port}`, hostname: "127.0.0.1", port, pid: process.pid, baseDir: "/tmp" };
 }
 
+function pause<T = void>() {
+  const started = Promise.withResolvers<void>();
+  const result = Promise.withResolvers<T>();
+  let called = false;
+  return {
+    started: started.promise,
+    wait: () => {
+      assert.equal(called, false, "expected the paused operation to run only once");
+      called = true;
+      started.resolve();
+      return result.promise;
+    },
+    resume: result.resolve,
+  };
+}
+
 function makeHarness(initial?: {
   prefs?: ClientPreferences;
   local?: LocalServer;
@@ -394,19 +410,15 @@ test("serverOrigin enforces HTTPS except for loopback hosts", () => {
 });
 
 test("Disconnect during in-flight CLI sign-in revokes the late token and blocks dispatch", async () => {
-  let resolveOAuth!: (token: IssuedToken) => void;
+  const oauth = pause<IssuedToken>();
   const h = makeHarness({
     local: makeLocal(3773),
-    finishLocalOAuth: () =>
-      new Promise<IssuedToken>((resolve) => {
-        resolveOAuth = resolve;
-      }),
+    finishLocalOAuth: oauth.wait,
   });
   const pendingCall = h.client.t3("t3_thread_launch", { title: "Should not run" });
-  // Wait a microtask so finishLocalOAuth is awaiting
-  await new Promise((r) => setTimeout(r, 10));
+  await oauth.started;
   await h.client.signOut();
-  resolveOAuth({
+  oauth.resume({
     accessToken: "late-cli-tok",
     expiresIn: 3600,
     scope: "orchestration:read orchestration:operate",
@@ -418,18 +430,15 @@ test("Disconnect during in-flight CLI sign-in revokes the late token and blocks 
 });
 
 test("Disconnect during in-flight browser sign-in revokes the late token and blocks dispatch", async () => {
-  let resolveBrowser!: (token: IssuedToken) => void;
+  const browser = pause<IssuedToken>();
   const h = makeHarness({
     prefs: { remoteServerUrl: "https://remote.example.com" },
-    authorizeWithBrowser: () =>
-      new Promise<IssuedToken>((resolve) => {
-        resolveBrowser = resolve;
-      }),
+    authorizeWithBrowser: browser.wait,
   });
   const pendingCall = h.client.t3("t3_thread_launch", { title: "Should not run" });
-  await new Promise((r) => setTimeout(r, 10));
+  await browser.started;
   await h.client.signOut();
-  resolveBrowser({
+  browser.resume({
     accessToken: "late-browser-tok",
     expiresIn: 3600,
     scope: "orchestration:read orchestration:operate",
@@ -446,7 +455,7 @@ test("separate Disconnect client cancels in-flight remote OAuth on first client 
   const gen = new Map<string, string>();
   const revocations: Array<{ origin: string; token: string }> = [];
   const toolCalls: string[] = [];
-  let resolveBrowser!: (token: IssuedToken) => void;
+  const browser = pause<IssuedToken>();
 
   const shared = {
     getPreferences: () => ({ remoteServerUrl: "https://remote.example.com" }),
@@ -461,10 +470,7 @@ test("separate Disconnect client cancels in-flight remote OAuth on first client 
       setTokens: async (k: string, _o: string, tok: IssuedToken) =>
         void tokenMap.set(k, { accessToken: tok.accessToken, expired: false, scope: tok.scope }),
       removeTokens: async (k: string) => void tokenMap.delete(k),
-      authorizeWithBrowser: () =>
-        new Promise<IssuedToken>((resolve) => {
-          resolveBrowser = resolve;
-        }),
+      authorizeWithBrowser: browser.wait,
     },
     revokeToken: async (o: string, token: string) => {
       revocations.push({ origin: o, token });
@@ -483,10 +489,10 @@ test("separate Disconnect client cancels in-flight remote OAuth on first client 
   const disconnectClient = createT3Client(shared);
 
   const pendingCall = startThreadClient.t3("t3_thread_launch", { title: "Cross-client cancel" });
-  await new Promise((r) => setTimeout(r, 10));
+  await browser.started;
   await disconnectClient.signOut();
 
-  resolveBrowser({
+  browser.resume({
     accessToken: "cross-client-late-tok",
     expiresIn: 3600,
     scope: "orchestration:read orchestration:operate",
@@ -504,7 +510,7 @@ test("Disconnect completing while setTokens() is pending clears only that matchi
   const gen = new Map<string, string>();
   const revocations: Array<{ origin: string; token: string }> = [];
   const toolCalls: string[] = [];
-  let finishSetTokens!: () => void;
+  const write = pause();
 
   const client = createT3Client({
     getPreferences: () => ({}),
@@ -524,13 +530,10 @@ test("Disconnect completing while setTokens() is pending clears only that matchi
     },
     tokens: {
       getTokens: async (k) => tokenMap.get(k),
-      setTokens: (k, _o, tok) =>
-        new Promise<void>((resolve) => {
-          finishSetTokens = () => {
-            tokenMap.set(k, { accessToken: tok.accessToken, expired: false, scope: tok.scope });
-            resolve();
-          };
-        }),
+      setTokens: async (k, _o, tok) => {
+        await write.wait();
+        tokenMap.set(k, { accessToken: tok.accessToken, expired: false, scope: tok.scope });
+      },
       removeTokens: async (k) => void tokenMap.delete(k),
       authorizeWithBrowser: async () => {
         throw new Error("unexpected browser auth");
@@ -550,11 +553,11 @@ test("Disconnect completing while setTokens() is pending clears only that matchi
   });
 
   const pendingCall = client.t3("t3_thread_launch", { title: "Deferred setTokens race" });
-  await new Promise((r) => setTimeout(r, 10));
+  await write.started;
   // Disconnect finishes while setTokens() is still pending
   await client.signOut();
   // Now the deferred setTokens() resolves and writes the token
-  finishSetTokens();
+  write.resume();
 
   await assert.rejects(() => pendingCall, LocalDisconnectedError);
   assert.equal(tokenMap.has("local:http://127.0.0.1:3773"), false, "post-persistence check must clear cancelled grant");
@@ -571,13 +574,13 @@ test("invalid remote address does not throw during render-time origin/cacheScope
 });
 
 test("remote 401 after Disconnect does not re-authorize or retry the original action", async () => {
-  let rejectWith401!: () => void;
+  const request = pause();
   const h = makeHarness({
     prefs: { remoteServerUrl: "https://remote.example.com" },
-    callHandler: () =>
-      new Promise((_resolve, reject) => {
-        rejectWith401 = () => reject(new McpError("Unauthorized", 401));
-      }),
+    callHandler: async () => {
+      await request.wait();
+      throw new McpError("Unauthorized", 401);
+    },
   });
   // Seed an initial remote sign-in so t3() enters callHandler immediately
   h.tokenMap.set("remote:https://remote.example.com", {
@@ -586,9 +589,9 @@ test("remote 401 after Disconnect does not re-authorize or retry the original ac
     scope: "orchestration:read orchestration:operate",
   });
   const pending = h.client.t3("t3_thread_launch", { title: "No retry after disconnect" });
-  await new Promise((r) => setTimeout(r, 10));
+  await request.started;
   await h.client.signOut();
-  rejectWith401();
+  request.resume();
   await assert.rejects(() => pending, /cancelled by Disconnect/);
   assert.equal(h.browserAuthCalls.length, 0, "must not start fresh browser OAuth after Disconnect");
   assert.equal(h.toolCalls.length, 1, "must not retry the original tool call");
@@ -611,7 +614,7 @@ test("stale setTokens() finishing after Disconnect and a new sign-in does not ov
   const gen = new Map<string, string>();
   const revocations: Array<{ origin: string; token: string }> = [];
   let oauthCount = 0;
-  let finishFirstSetTokens!: () => void;
+  const firstWrite = pause();
 
   const client = createT3Client({
     getPreferences: () => ({ remoteServerUrl: "https://remote.example.com" }),
@@ -623,17 +626,9 @@ test("stale setTokens() finishing after Disconnect and a new sign-in does not ov
     },
     tokens: {
       getTokens: async (k) => tokenMap.get(k),
-      setTokens: (k, _o, tok) => {
-        if (tok.accessToken === "stale-tok-1") {
-          return new Promise<void>((resolve) => {
-            finishFirstSetTokens = () => {
-              tokenMap.set(k, { accessToken: tok.accessToken, expired: false, scope: tok.scope });
-              resolve();
-            };
-          });
-        }
+      setTokens: async (k, _o, tok) => {
+        if (tok.accessToken === "stale-tok-1") await firstWrite.wait();
         tokenMap.set(k, { accessToken: tok.accessToken, expired: false, scope: tok.scope });
-        return Promise.resolve();
       },
       removeTokens: async (k) => void tokenMap.delete(k),
       authorizeWithBrowser: async () => {
@@ -659,14 +654,14 @@ test("stale setTokens() finishing after Disconnect and a new sign-in does not ov
 
   // Start sign-in #1 (pauses inside setTokens)
   const staleCall = client.t3("t3_environment_read");
-  await new Promise((r) => setTimeout(r, 10));
+  await firstWrite.started;
   // Disconnect bumps epoch, then a new sign-in #2 completes cleanly in the new epoch slot
   await client.signOut();
   const freshResult = await client.t3<{ tok: string }>("t3_environment_read");
   assert.equal(freshResult.tok, "fresh-tok-2");
 
   // Now the stale setTokens() from #1 finally finishes LAST
-  finishFirstSetTokens();
+  firstWrite.resume();
   await assert.rejects(() => staleCall, /cancelled by Disconnect/);
   assert.equal(revocations.at(-1)?.token, "stale-tok-1");
 
@@ -687,7 +682,7 @@ test("Disconnect completing during 401 cleanup prevents re-authentication and re
   const gen = new Map<string, string>();
   let browserPrompts = 0;
   let callCount = 0;
-  let resume401Cleanup!: () => void;
+  const cleanup = pause();
   let pausedRemove = false;
 
   const client = createT3Client({
@@ -705,9 +700,7 @@ test("Disconnect completing during 401 cleanup prevents re-authentication and re
       removeTokens: async (k) => {
         if (!pausedRemove) {
           pausedRemove = true;
-          await new Promise<void>((resolve) => {
-            resume401Cleanup = resolve;
-          });
+          await cleanup.wait();
         }
         tokenMap.delete(k);
       },
@@ -727,10 +720,10 @@ test("Disconnect completing during 401 cleanup prevents re-authentication and re
   });
 
   const pending = client.t3("t3_thread_launch", { title: "Should not retry" });
-  await new Promise((r) => setTimeout(r, 10));
+  await cleanup.started;
   // Disconnect completes while 401 handler is paused inside clearGrant() -> removeTokens()
   await client.signOut();
-  resume401Cleanup();
+  cleanup.resume();
 
   await assert.rejects(() => pending, /cancelled by Disconnect/);
   assert.equal(browserPrompts, 0, "must not open browser OAuth after Disconnect during 401 cleanup");
@@ -741,7 +734,7 @@ test("Disconnect during delayed empty remote getTokens() opens zero browser OAut
   const kv = new Map<string, string>();
   const gen = new Map<string, string>();
   let browserPrompts = 0;
-  let resolveEmptyRead!: () => void;
+  const emptyRead = pause();
   let paused = false;
 
   const client = createT3Client({
@@ -756,9 +749,7 @@ test("Disconnect during delayed empty remote getTokens() opens zero browser OAut
       getTokens: async () => {
         if (!paused) {
           paused = true;
-          await new Promise<void>((resolve) => {
-            resolveEmptyRead = resolve;
-          });
+          await emptyRead.wait();
         }
         return undefined;
       },
@@ -773,9 +764,9 @@ test("Disconnect during delayed empty remote getTokens() opens zero browser OAut
   });
 
   const pending = client.t3("t3_environment_read");
-  await new Promise((r) => setTimeout(r, 10));
+  await emptyRead.started;
   await client.signOut();
-  resolveEmptyRead();
+  emptyRead.resume();
 
   await assert.rejects(() => pending, /cancelled by Disconnect/);
   assert.equal(browserPrompts, 0, "delayed empty getTokens() must not open browser OAuth after Disconnect");
@@ -785,8 +776,9 @@ test("waiting caller sharing in-flight sign-in never dispatches if Disconnect ha
   const tokenMap = new Map<string, StoredToken>();
   const kv = new Map<string, string>();
   const gen = new Map<string, string>();
-  let resolveBrowser!: (tok: IssuedToken) => void;
-  let resumeWaiterRead!: () => void;
+  const browser = pause<IssuedToken>();
+  const waiterRead = pause();
+  const waiterStarted = Promise.withResolvers<void>();
   let getCount = 0;
   let calls = 0;
 
@@ -801,21 +793,17 @@ test("waiting caller sharing in-flight sign-in never dispatches if Disconnect ha
     tokens: {
       getTokens: async (k) => {
         getCount += 1;
+        if (getCount === 2) waiterStarted.resolve();
         // 3rd read is the waiter's post-`await pending` read
         if (getCount === 3) {
-          await new Promise<void>((resolve) => {
-            resumeWaiterRead = resolve;
-          });
+          await waiterRead.wait();
         }
         return tokenMap.get(k);
       },
       setTokens: async (k, _o, tok) =>
         void tokenMap.set(k, { accessToken: tok.accessToken, expired: false, scope: tok.scope }),
       removeTokens: async (k) => void tokenMap.delete(k),
-      authorizeWithBrowser: () =>
-        new Promise<IssuedToken>((resolve) => {
-          resolveBrowser = resolve;
-        }),
+      authorizeWithBrowser: browser.wait,
     },
     revokeToken: async () => true,
     createSession: (_ep, tok): McpTransport => ({
@@ -828,16 +816,17 @@ test("waiting caller sharing in-flight sign-in never dispatches if Disconnect ha
   });
 
   const first = client.t3("t3_environment_read");
-  await new Promise((r) => setTimeout(r, 10));
+  await browser.started;
   const waiter = client.t3("t3_thread_launch", { title: "Waiter should not dispatch" });
-  await new Promise((r) => setTimeout(r, 10));
-  resolveBrowser({ accessToken: "shared-tok", expiresIn: 3600, scope: "orchestration:read orchestration:operate" });
+  await waiterStarted.promise;
+  browser.resume({ accessToken: "shared-tok", expiresIn: 3600, scope: "orchestration:read orchestration:operate" });
   await first;
+  await waiterRead.started;
   assert.equal(calls, 1);
 
   // Disconnect completes while waiter is paused in its post-wait token read
   await client.signOut();
-  resumeWaiterRead();
+  waiterRead.resume();
   await assert.rejects(() => waiter, /cancelled by Disconnect/);
   assert.equal(calls, 1, "waiting caller must not dispatch after Disconnect");
 });
@@ -846,7 +835,7 @@ test("local browser fallback rechecks epoch synchronously after disconnected-fla
   const kv = new Map<string, string>();
   const gen = new Map<string, string>();
   let browserPrompts = 0;
-  let resumePreBrowserFlagRead!: () => void;
+  const flagRead = pause();
   let disconnectedReads = 0;
 
   const client = createT3Client({
@@ -861,9 +850,7 @@ test("local browser fallback rechecks epoch synchronously after disconnected-fla
           disconnectedReads += 1;
           // 5th read is the check immediately before authorizeWithBrowser()
           if (disconnectedReads === 5) {
-            await new Promise<void>((resolve) => {
-              resumePreBrowserFlagRead = resolve;
-            });
+            await flagRead.wait();
             return undefined; // simulate stale pre-Disconnect snapshot
           }
         }
@@ -885,9 +872,9 @@ test("local browser fallback rechecks epoch synchronously after disconnected-fla
   });
 
   const pending = client.t3("t3_environment_read");
-  await new Promise((r) => setTimeout(r, 15));
+  await flagRead.started;
   await client.signOut();
-  resumePreBrowserFlagRead();
+  flagRead.resume();
   await assert.rejects(() => pending, LocalDisconnectedError);
   assert.equal(browserPrompts, 0, "must not open browser OAuth when epoch changed during paused flag read");
 });
