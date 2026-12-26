@@ -19,7 +19,7 @@ import { StartThreadForm } from "./components/StartThreadForm";
 import { ThreadList } from "./components/ThreadList";
 import { WorkflowList } from "./components/WorkflowList";
 import { relativeTime } from "./lib/format";
-import { useEnvironments, useScoped } from "./lib/hooks";
+import { useEnvironments, useScoped, useT3 } from "./lib/hooks";
 import { envArg, isLocalMode, serverDisplayOrigin, signOut, t3 } from "./lib/t3";
 import type { Environment, EnvironmentInfo } from "./lib/types";
 
@@ -27,8 +27,12 @@ const PRESSURE_COLOR: Record<string, Color> = { none: Color.Green, elevated: Col
 const amount = (value: number | null, unit: string) => (value === null ? "Unavailable" : `${value}${unit}`);
 
 export default function Command() {
-  const { environments, localEnvironmentId, isLoading, error, revalidate } = useEnvironments();
-  // Each machine's load, read through this server for linked ones.
+  const { data, environments, localEnvironmentId, isLoading, error, revalidate } = useEnvironments();
+  // A failed refresh can leave a cached list without fresh local details.
+  const retryLocal = Boolean(error && data);
+  const fallback = useT3<EnvironmentInfo>("t3_environment_read", {}, { execute: retryLocal });
+  const localInfo = retryLocal ? (fallback.error?.message ?? fallback.data) : data?.local;
+  const linkedIds = environments.filter((entry) => !entry.local).map((entry) => entry.environmentId);
   const details = useScoped(
     "machine-details",
     async (ids: string[], local: string | undefined) =>
@@ -42,13 +46,13 @@ export default function Command() {
           ]),
         ),
       ) as Record<string, EnvironmentInfo | string>,
-    [environments.map((entry) => entry.environmentId), localEnvironmentId],
-    { execute: environments.length > 0, keepPreviousData: false },
+    [linkedIds, localEnvironmentId],
+    { execute: linkedIds.length > 0, keepPreviousData: false },
   );
 
   return (
     <List
-      isLoading={isLoading || details.isLoading}
+      isLoading={isLoading || details.isLoading || fallback.isLoading}
       isShowingDetail={environments.length > 0}
       navigationTitle="Environments"
     >
@@ -57,11 +61,12 @@ export default function Command() {
         <EnvironmentItem
           key={environment.environmentId}
           environment={environment}
-          read={details.data?.[environment.environmentId]}
+          read={environment.local ? localInfo : details.data?.[environment.environmentId]}
           localEnvironmentId={localEnvironmentId}
           refresh={() => {
             revalidate();
-            details.revalidate();
+            if (retryLocal) fallback.revalidate();
+            if (linkedIds.length > 0) details.revalidate();
           }}
         />
       ))}
