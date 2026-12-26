@@ -146,7 +146,7 @@
     "install:local": "bash scripts/install-local.sh",
     "lint": "ray lint",
     "fix-lint": "ray lint --fix",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/typecheck.tsbuildinfo",
     "test": "tsx --test --test-timeout=5000 scripts/test-unit.mts",
     "smoke": "tsx scripts/smoke.mts",
     "test:local": "tsx scripts/test-local.mts"
