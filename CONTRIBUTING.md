@@ -36,6 +36,8 @@ npx eslint src scripts
 npx prettier --check src scripts
 ```
 
+For changes to command data loading, [replay the four command tasks](docs/command-evals.md) with synthetic tool replies and an in-memory cache. These tests also run under `npm test`.
+
 If you are testing local Desktop discovery or pairing changes on macOS with T3 Code Desktop running, you can also run:
 
 ```sh

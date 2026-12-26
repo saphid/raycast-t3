@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import { createRequire, registerHooks } from "node:module";
+import test, { after, afterEach, before, beforeEach } from "node:test";
+import { act, createElement } from "react";
+import { create } from "react-test-renderer";
+
+const require = createRequire(import.meta.url);
+const fixture = new URL("./command-fixture.ts", import.meta.url).href;
+const clientUrl = new URL("../src/lib/t3.ts", import.meta.url).href;
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "@raycast/api") return { url: fixture, shortCircuit: true };
+    const resolved = next(specifier, context);
+    return resolved.url === clientUrl ? { url: fixture, shortCircuit: true } : resolved;
+  },
+});
+assert.equal(require.resolve("../src/lib/t3.ts"), require.resolve("./command-fixture.ts"));
+const { calls, replies, cache, List, Form } = require("./command-fixture.ts");
+const { WorkflowList } = require("../src/components/WorkflowList.tsx");
+const { ScheduledTaskList } = require("../src/components/ScheduledTaskList.tsx");
+const { ThreadList } = require("../src/components/ThreadList.tsx");
+const { default: Environments } = require("../src/environments.tsx");
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let view;
+before(async () => {
+  await act(() => {
+    view = create(null);
+  });
+});
+after(async () => {
+  await act(() => view.unmount());
+});
+afterEach(async () => {
+  await act(() => view.update(null));
+  assert.deepEqual(
+    calls.filter(({ tool }) => !replies.has(tool)),
+    [],
+    "unexpected tool calls",
+  );
+});
+
+const show = async (element) => {
+  await act(async () => view.update(element));
+};
+const rows = () => view.root.findAllByType(List.Item);
+const titles = () => rows().map((row) => row.props.title);
+const requests = (tool: string) => calls.filter((call) => call.tool === tool).map((call) => call.args);
+
+beforeEach(() => {
+  calls.length = 0;
+  cache.clear();
+  replies.clear();
+  replies.set("t3_environment_read", () => ({ environmentId: "local", label: "Studio" }));
+  replies.set("t3_environment_links", () => ({ links: [] }));
+});
+
+test("Workflows loads runs and questions when linked machines are unavailable", async () => {
+  const local = Promise.withResolvers();
+  replies.set("t3_environment_read", () => local.promise);
+  replies.set("t3_environment_links", () => {
+    throw new Error("Offline");
+  });
+  replies.set("t3_workflow", ({ action }) =>
+    action === "list"
+      ? { runs: [{ runId: "run", workflow: "Check docs", status: "running" }] }
+      : { questions: [{ runId: "run", name: "Continue?" }] },
+  );
+  await show(createElement(WorkflowList));
+  assert.deepEqual(requests("t3_workflow"), []);
+  await act(async () => local.resolve({ environmentId: "local", label: "Studio" }));
+  assert.deepEqual(titles(), ["Continue?", "Check docs"]);
+  assert.equal(view.root.findByProps({ title: "Show Run" }).props.target.props.environmentId, "local");
+  assert.deepEqual(requests("t3_environment_links"), []);
+  assert.deepEqual(
+    requests("t3_workflow")
+      .map(({ action }) => action)
+      .sort(),
+    ["list", "questions"],
+  );
+});
+
+test("Environments reads local details once per open and refresh alongside an offline machine", async () => {
+  let version = "1";
+  replies.set("t3_environment_links", () => ({
+    links: [{ environmentId: "linked", label: "Build box", status: "unreachable" }],
+  }));
+  replies.set("t3_environment_read", ({ environmentId }) => {
+    if (environmentId) throw new Error("Offline");
+    return { environmentId: "local", label: "Studio", serverVersion: version };
+  });
+  function checkDetails(expected: string, start = 0) {
+    assert.deepEqual(titles(), ["Studio", "Build box"]);
+    assert.equal(view.root.findByProps({ title: "Version" }).props.text, expected);
+    assert.equal(view.root.findByProps({ title: "Unreachable" }).props.text, "Offline");
+    const reads = requests("t3_environment_read")
+      .slice(start)
+      .map(({ environmentId }) => environmentId ?? "local");
+    assert.deepEqual(reads.sort(), ["linked", "local"]);
+  }
+  await show(createElement(Environments));
+  checkDetails("1");
+  const beforeRefresh = requests("t3_environment_read").length;
+  version = "2";
+  await act(async () => rows()[0].findByProps({ title: "Refresh" }).props.onAction());
+  checkDetails("2", beforeRefresh);
+});
+
+test("Scheduled Tasks skips the project catalog for a scoped list and edit but loads it for creation", async () => {
+  const projects = Array.from({ length: 201 }, (_, i) => ({
+    id: String(i),
+    title: `Project ${i}`,
+    archivedAt: i === 0 ? "2026-01-01" : null,
+  }));
+  replies.set("t3_project_list", ({ cursor = 0, limit }) => ({
+    projects: projects.slice(cursor, cursor + limit),
+    nextCursor: cursor + limit < projects.length ? cursor + limit : null,
+  }));
+  replies.set("list_scheduled_tasks", () => ({
+    tasks: [
+      {
+        scheduledTaskId: "task",
+        title: "Check docs",
+        projectId: "200",
+        prompt: "Check links",
+        schedule: { type: "interval", everyMs: 60000 },
+      },
+    ],
+  }));
+  await show(createElement(ScheduledTaskList, { projectId: "200" }));
+  assert.deepEqual(titles(), ["Check docs"]);
+  assert.deepEqual(requests("list_scheduled_tasks"), [{ projectId: "200" }]);
+  const newTask = view.root.findByProps({ title: "New Scheduled Task" }).props.target;
+  await show(view.root.findByProps({ title: "Edit" }).props.target);
+  assert.equal(view.root.findByProps({ id: "prompt" }).props.defaultValue, "Check links");
+  assert.equal(requests("t3_project_list").length, 0);
+  await show(null);
+  await show(newTask);
+  const picker = view.root.findByProps({ id: "projectId" });
+  assert.equal(picker.props.defaultValue, "200");
+  assert.deepEqual(
+    picker.findAllByType(Form.Dropdown.Item).map((option) => option.props.value),
+    projects.slice(1).map((p) => p.id),
+  );
+  await show(null);
+  cache.clear();
+  await show(createElement(ScheduledTaskList));
+  assert.equal(rows()[0].props.subtitle, "Project 200");
+});
+
+test("Pinned reads every page but caches only pins", async () => {
+  const threads = Array.from({ length: 201 }, (_, i) => ({
+    threadId: `thread-${i}`,
+    title: `Row ${i}`,
+    pinned: i % 100 === 0,
+    status: null,
+  }));
+  replies.set("t3_project_list", () => ({ projects: [], nextCursor: null }));
+  const page = ({ cursor = 0, limit }) => ({
+    threads: threads.slice(cursor, cursor + limit),
+    nextCursor: cursor + limit < threads.length ? cursor + limit : null,
+  });
+  replies.set("t3_thread_list", page);
+  await show(createElement(ThreadList));
+  assert.equal(rows().length, 100);
+  const activeKeys = new Set(cache.keys());
+  const pending = Promise.withResolvers<void>();
+  replies.set("t3_thread_list", async (args) => {
+    await pending.promise;
+    return page(args);
+  });
+  await act(async () => view.root.findByType(List).props.searchBarAccessory.props.onChange("pinned"));
+  assert.deepEqual(titles(), ["Row 0"]);
+  await act(async () => pending.resolve());
+  assert.deepEqual(titles(), ["Row 0", "Row 100", "Row 200"]);
+  assert.deepEqual(
+    requests("t3_thread_list").map(({ cursor }) => cursor),
+    [undefined, undefined, 100, 200],
+  );
+  const written = [...cache]
+    .filter(([key]) => !activeKeys.has(key))
+    .map(([, value]) => value)
+    .join("");
+  assert.deepEqual(written.match(/thread-\d+/g), ["thread-0", "thread-100", "thread-200"]);
+});
