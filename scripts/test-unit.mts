@@ -439,6 +439,28 @@ test("MCP answers a ping and releases the event stream as soon as its own reply 
   assert.equal(cancelled, true);
 });
 
+test("MCP reads multiline events across split UTF-8 characters and line endings", async (t) => {
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const message = JSON.parse(String(init.body));
+    if (message.method === "initialize") return Response.json({ id: message.id, result: {} });
+    if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+    const firstChunk =
+      ': keepalive\n\ndata: {"id":"other","result":{}}\r\n\r\n' + `event: message\ndata: {"id":"${message.id}",\r\n`;
+    const rest = 'data: "result":{"structuredContent":"ready 🚀"}}\n\r\n';
+    const stream = new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder();
+        controller.enqueue(encoder.encode(firstChunk));
+        for (const byte of encoder.encode(rest)) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    });
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+  });
+  const session = new McpSession("https://example.test/mcp", "fixture");
+  assert.equal(await session.call("t3_thread_read"), "ready 🚀");
+});
+
 test("MCP still answers requests after the matching error in a JSON batch", async (t) => {
   const answers: unknown[] = [];
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
