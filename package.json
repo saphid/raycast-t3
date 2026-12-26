@@ -147,7 +147,7 @@
     "lint": "ray lint",
     "fix-lint": "ray lint --fix",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test scripts/test-unit.mts",
+    "test": "tsx --test --test-timeout=5000 scripts/test-unit.mts",
     "smoke": "tsx scripts/smoke.mts",
     "test:local": "tsx scripts/test-local.mts"
   }
