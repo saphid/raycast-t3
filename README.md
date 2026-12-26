@@ -115,6 +115,20 @@ Read the full architecture and vulnerability reporting policy in [SECURITY.md](S
 
 ---
 
+## Keeping thread history
+
+T3 Code stores your threads. Raycast caches results for the current server and sign-in. The extension never expires threads by age. If you need six months of history, verify that each T3 Code server keeps threads for at least that long.
+
+To hide a project and keep its threads, choose **Archive**. Use **Show Archived** and then **Unarchive** to bring it back. Confirming **Remove Project** tells T3 Code to forget the project and its threads, even though the folder stays on disk.
+
+If an older thread is missing, check the environment in **Search Threads** and search by title. Raycast limits what it displays.
+
+- **Active** excludes settled and snoozed threads. **Active**, **Settled**, and **Snoozed** each request up to 100 threads.
+- **Pinned** scans up to 20 pages of 100 threads. Search requests up to 50 matches.
+- **Show Conversation** requests up to 30 items and up to 8,000 characters per item. Use **Open in T3 Code** to read beyond the preview.
+
+---
+
 ## Good to Know
 
 - Linked machines appear once **T3 Code → Settings → Labs → Linked environments** is enabled and machines are linked.
