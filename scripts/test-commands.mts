@@ -199,7 +199,7 @@ test("Scheduled Tasks skips the project catalog for a scoped list and edit but l
   assert.equal(rows()[0].props.subtitle, "Project 200");
 });
 
-test("Show Threads reuses the selected project title only on its own machine", async () => {
+test("Show Threads keeps lists and searches on the selected project and machine", async () => {
   replies.set("t3_environment_links", () => ({ links: [{ environmentId: "linked", label: "Build box" }] }));
   replies.set("t3_project_list", ({ environmentId }) => ({
     projects: [{ id: "p", title: environmentId === "linked" ? "Remote docs" : "Local docs" }],
@@ -209,23 +209,32 @@ test("Show Threads reuses the selected project title only on its own machine", a
     threads: [{ threadId: "one", projectId: "p", title: "Check links", model: "model", status: null }],
     nextCursor: null,
   }));
-  replies.set("t3_thread_search", () => ({
-    matches: [{ threadId: "older", projectId: "p", title: "Old links", source: "title" }],
-  }));
+  replies.set("t3_thread_search", ({ environmentId }) => {
+    const title = environmentId === "linked" ? "Old remote links" : "Old links";
+    return { matches: [{ threadId: "older", projectId: "p", title, source: "title" }] };
+  });
   await show(createElement(ProjectList));
   const beforeOpen = requests("t3_project_list").length;
   await show(rows()[0].findByProps({ title: "Show Threads" }).props.target);
-  assert.equal(requests("t3_thread_list")[0].projectId, "p");
+  const list = { projectId: "p", settled: false, snoozed: false, limit: 100 };
+  assert.deepEqual(requests("t3_thread_list"), [list]);
   assert.deepEqual(rows()[0].props.keywords, ["model", "Local docs"]);
   assert.equal(view.root.findByProps({ title: "Project" }).props.text, "Local docs");
   await act(async () => view.root.findByType(List).props.onSearchTextChange("old"));
+  const search = { projectId: "p", query: "old", limit: 50 };
+  assert.deepEqual(requests("t3_thread_search"), [search]);
   assert.deepEqual(titles(), ["Old links"]);
   assert.equal(rows()[0].props.subtitle, "Local docs");
   assert.equal(requests("t3_project_list").length, beforeOpen);
 
   await act(async () => rows()[0].findByProps({ title: "Build box" }).props.onAction());
+  assert.deepEqual(requests("t3_thread_list"), [list, { ...list, environmentId: "linked" }]);
   assert.equal(view.root.findByProps({ title: "Project" }).props.text, "Remote docs");
   assert.equal(view.root.findByType(List).props.navigationTitle, "Threads · Remote docs · Build box");
+  await act(async () => view.root.findByType(List).props.onSearchTextChange("old"));
+  assert.deepEqual(requests("t3_thread_search"), [search, { ...search, environmentId: "linked" }]);
+  assert.deepEqual(titles(), ["Old remote links"]);
+  assert.equal(rows()[0].props.subtitle, "Remote docs");
   assert.deepEqual(requests("t3_project_list").slice(beforeOpen), [{ environmentId: "linked", limit: 100 }]);
 
   await show(null);
