@@ -42,36 +42,34 @@ export function useT3<T>(tool: string, args: Record<string, unknown> = {}, optio
   return useScoped(tool, (input: Record<string, unknown>) => t3<T>(tool, input), [args], options);
 }
 
-/** This server plus its linked environments (Settings → Labs → Linked environments). */
+async function readLinks() {
+  try {
+    return (await t3<{ links: EnvironmentLink[] }>("t3_environment_links")).links;
+  } catch (error) {
+    if (isToolMissing(error)) return [];
+    throw error;
+  }
+}
+
 export function useEnvironments() {
-  const result = useScoped(
-    "environments",
-    async () => {
-      const [local, links] = await Promise.all([
-        t3<EnvironmentInfo>("t3_environment_read"),
-        t3<{ links: EnvironmentLink[] }>("t3_environment_links").catch((error: unknown) => {
-          // Hidden while linked environments are off.
-          if (isToolMissing(error)) return { links: [] };
-          throw error;
-        }),
-      ]);
-      const environments: Environment[] = [
-        { environmentId: local.environmentId, label: local.label, local: true },
-        ...links.links.map((link) => ({
-          environmentId: link.environmentId,
-          label: link.label,
-          local: false,
-          link,
-        })),
-      ];
-      return { local, environments };
-    },
-    [],
-  );
+  const server = useT3<EnvironmentInfo>("t3_environment_read");
+  const links = useScoped("environment-links", readLinks, []);
+  const local = server.data;
+  const environments: Environment[] = [];
+  if (local && links.data) {
+    environments.push({ environmentId: local.environmentId, label: local.label, local: true });
+    for (const link of links.data) {
+      environments.push({ environmentId: link.environmentId, label: link.label, local: false, link });
+    }
+  }
   return {
-    ...result,
-    localEnvironmentId: result.data?.local.environmentId,
-    environments: result.data?.environments ?? [],
+    server,
+    // Lists can read local rows before the machine picker has its complete set of targets.
+    localEnvironmentId: local?.environmentId,
+    environments,
+    isLoading: server.isLoading || (!server.error && links.isLoading),
+    error: server.error ?? links.error,
+    revalidate: () => Promise.all([server.revalidate(), links.revalidate()]),
   };
 }
 
