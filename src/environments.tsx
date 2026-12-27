@@ -11,6 +11,7 @@ import {
   popToRoot,
   showToast,
 } from "@raycast/api";
+import { useCallback, useEffect, useState } from "react";
 
 import { ConnectionEmptyView } from "./components/ConnectionEmptyView";
 import { ProjectList } from "./components/ProjectList";
@@ -26,58 +27,81 @@ import type { Environment, EnvironmentInfo } from "./lib/types";
 const PRESSURE_COLOR: Record<string, Color> = { none: Color.Green, elevated: Color.Yellow, severe: Color.Red };
 const amount = (value: number | null, unit: string) => (value === null ? "Unavailable" : `${value}${unit}`);
 
+type LinkedRead = { isLoading: boolean; revalidate: () => void };
+
 export default function Command() {
   const { server, environments, localEnvironmentId, isLoading, error, revalidate } = useEnvironments();
   const retryLocal = Boolean(server.error && server.data);
   const fallback = useT3<EnvironmentInfo>("t3_environment_read", {}, { execute: retryLocal });
   const localInfo = retryLocal ? (fallback.error?.message ?? fallback.data) : server.data;
-  const linkedIds = environments.filter((entry) => !entry.local).map((entry) => entry.environmentId);
-  const details = useScoped(
-    "machine-details",
-    async (ids: string[], local: string | undefined) =>
-      Object.fromEntries(
-        await Promise.all(
-          ids.map(async (id) => [
-            id,
-            await t3<EnvironmentInfo>("t3_environment_read", envArg(id, local)).catch((error: unknown) =>
-              error instanceof Error ? error.message : String(error),
-            ),
-          ]),
-        ),
-      ) as Record<string, EnvironmentInfo | string>,
-    [linkedIds, localEnvironmentId],
-    { execute: linkedIds.length > 0, keepPreviousData: false },
-  );
+  const [linkedReads, setLinkedReads] = useState<LinkedRead[]>([]);
+  const register = useCallback((read: LinkedRead) => {
+    setLinkedReads((reads) => [...reads, read]);
+    return () => setLinkedReads((reads) => reads.filter((entry) => entry !== read));
+  }, []);
+  const refresh = () => {
+    revalidate();
+    if (retryLocal) fallback.revalidate();
+    for (const read of linkedReads) read.revalidate();
+  };
 
   return (
     <List
-      isLoading={isLoading || details.isLoading || fallback.isLoading}
+      isLoading={isLoading || fallback.isLoading || linkedReads.some((read) => read.isLoading)}
       isShowingDetail={environments.length > 0}
       navigationTitle="Environments"
     >
       {environments.length === 0 && error ? <ConnectionEmptyView error={error} onRetry={revalidate} /> : null}
-      {environments.map((environment) => (
-        <EnvironmentItem
-          key={environment.environmentId}
-          environment={environment}
-          read={environment.local ? localInfo : details.data?.[environment.environmentId]}
-          localEnvironmentId={localEnvironmentId}
-          refresh={() => {
-            revalidate();
-            if (retryLocal) fallback.revalidate();
-            if (linkedIds.length > 0) details.revalidate();
-          }}
-        />
-      ))}
+      {environments.map((environment) =>
+        environment.local ? (
+          <EnvironmentItem
+            key={environment.environmentId}
+            environment={environment}
+            read={localInfo}
+            refresh={refresh}
+          />
+        ) : (
+          <LinkedEnvironmentItem
+            key={environment.environmentId}
+            environment={environment}
+            localEnvironmentId={localEnvironmentId}
+            register={register}
+            refresh={refresh}
+          />
+        ),
+      )}
     </List>
   );
+}
+
+function LinkedEnvironmentItem({
+  environment,
+  localEnvironmentId,
+  register,
+  refresh,
+}: {
+  environment: Environment;
+  localEnvironmentId: string | undefined;
+  register: (read: LinkedRead) => () => void;
+  refresh: () => void;
+}) {
+  const { data, isLoading, revalidate } = useScoped(
+    "linked-machine-details",
+    (id: string, local: string | undefined) =>
+      t3<EnvironmentInfo>("t3_environment_read", envArg(id, local)).catch((error: unknown) =>
+        error instanceof Error ? error.message : String(error),
+      ),
+    [environment.environmentId, localEnvironmentId],
+    { keepPreviousData: false },
+  );
+  useEffect(() => register({ isLoading, revalidate }), [register, isLoading, revalidate]);
+  return <EnvironmentItem environment={environment} read={data} refresh={refresh} />;
 }
 
 function EnvironmentItem(props: {
   environment: Environment;
   /** The machine's details, or why they could not be read. */
   read: EnvironmentInfo | string | undefined;
-  localEnvironmentId: string | undefined;
   refresh: () => void;
 }) {
   const { environment, read } = props;
