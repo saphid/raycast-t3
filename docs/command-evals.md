@@ -24,11 +24,12 @@ what the command displays and which tool requests or cache entries it
 produces. For timing cases, pause the synthetic reply until the intermediate
 state has been checked.
 
-Run `npm test` for the full suite. To score just the command tasks on the
-working tree, run the following command.
+Run `npm test` for the full suite, including the Show Threads regression test.
+To score only the four tasks above, select them by name.
 
 ```sh
-node_modules/.bin/tsx --test --test-timeout=5000 scripts/test-commands.mts
+node_modules/.bin/tsx --test --test-timeout=5000 \
+  --test-name-pattern='^(Scheduled Tasks|Environments|Workflows|Pinned) ' scripts/test-commands.mts
 ```
 
 To reproduce the four original assertion failures, run this in a checkout
@@ -45,7 +46,8 @@ into a temporary directory and uses the same installed test tools.
   cp scripts/command-fixture.ts scripts/test-commands.mts "$dir/scripts/"
   ln -s "$PWD/node_modules" "$dir/node_modules"
   cd "$dir"
-  HOME="$dir/home" T3CODE_HOME="$dir/home/t3" node_modules/.bin/tsx --test --test-timeout=5000 scripts/test-commands.mts
+  HOME="$dir/home" T3CODE_HOME="$dir/home/t3" node_modules/.bin/tsx --test --test-timeout=5000 \
+    --test-name-pattern='^(Scheduled Tasks|Environments|Workflows|Pinned) ' scripts/test-commands.mts
 )
 ```
 

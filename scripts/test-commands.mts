@@ -16,6 +16,7 @@ registerHooks({
 });
 assert.equal(require.resolve("../src/lib/t3.ts"), require.resolve("./command-fixture.ts"));
 const { calls, replies, cache, List, Form } = require("./command-fixture.ts");
+const { ProjectList } = require("../src/components/ProjectList.tsx");
 const { WorkflowList } = require("../src/components/WorkflowList.tsx");
 const { ScheduledTaskList } = require("../src/components/ScheduledTaskList.tsx");
 const { ThreadList } = require("../src/components/ThreadList.tsx");
@@ -146,6 +147,41 @@ test("Scheduled Tasks skips the project catalog for a scoped list and edit but l
   cache.clear();
   await show(createElement(ScheduledTaskList));
   assert.equal(rows()[0].props.subtitle, "Project 200");
+});
+
+test("Show Threads reuses the selected project title only on its own machine", async () => {
+  replies.set("t3_environment_links", () => ({ links: [{ environmentId: "linked", label: "Build box" }] }));
+  replies.set("t3_project_list", ({ environmentId }) => ({
+    projects: [{ id: "p", title: environmentId === "linked" ? "Remote docs" : "Local docs" }],
+    nextCursor: null,
+  }));
+  replies.set("t3_thread_list", () => ({
+    threads: [{ threadId: "one", projectId: "p", title: "Check links", model: "model", status: null }],
+    nextCursor: null,
+  }));
+  replies.set("t3_thread_search", () => ({
+    matches: [{ threadId: "older", projectId: "p", title: "Old links", source: "title" }],
+  }));
+  await show(createElement(ProjectList));
+  const beforeOpen = requests("t3_project_list").length;
+  await show(rows()[0].findByProps({ title: "Show Threads" }).props.target);
+  assert.equal(requests("t3_thread_list")[0].projectId, "p");
+  assert.deepEqual(rows()[0].props.keywords, ["model", "Local docs"]);
+  assert.equal(view.root.findByProps({ title: "Project" }).props.text, "Local docs");
+  await act(async () => view.root.findByType(List).props.onSearchTextChange("old"));
+  assert.deepEqual(titles(), ["Old links"]);
+  assert.equal(rows()[0].props.subtitle, "Local docs");
+  assert.equal(requests("t3_project_list").length, beforeOpen);
+
+  await act(async () => rows()[0].findByProps({ title: "Build box" }).props.onAction());
+  assert.equal(view.root.findByProps({ title: "Project" }).props.text, "Remote docs");
+  assert.equal(view.root.findByType(List).props.navigationTitle, "Threads · Remote docs · Build box");
+  assert.deepEqual(requests("t3_project_list").slice(beforeOpen), [{ environmentId: "linked", limit: 100 }]);
+
+  await show(null);
+  cache.clear();
+  await show(createElement(ThreadList));
+  assert.equal(rows()[0].props.subtitle, "Local docs");
 });
 
 test("Pinned reads every page but caches only pins", async () => {
