@@ -149,10 +149,10 @@ test("Scheduled Tasks skips the project catalog for a scoped list and edit but l
 });
 
 test("Pinned reads every page but caches only pins", async () => {
-  const threads = Array.from({ length: 201 }, (_, i) => ({
+  const threads = Array.from({ length: 301 }, (_, i) => ({
     threadId: `thread-${i}`,
     title: `Row ${i}`,
-    pinned: i % 100 === 0,
+    pinned: [0, 99, 150, 300].includes(i),
     status: null,
   }));
   replies.set("t3_project_list", () => ({ projects: [], nextCursor: null }));
@@ -170,16 +170,20 @@ test("Pinned reads every page but caches only pins", async () => {
     return page(args);
   });
   await act(async () => view.root.findByType(List).props.searchBarAccessory.props.onChange("pinned"));
-  assert.deepEqual(titles(), ["Row 0"]);
+  assert.deepEqual(titles(), ["Row 0", "Row 99"]);
   await act(async () => pending.resolve());
-  assert.deepEqual(titles(), ["Row 0", "Row 100", "Row 200"]);
-  assert.deepEqual(
-    requests("t3_thread_list").map(({ cursor }) => cursor),
-    [undefined, undefined, 100, 200],
-  );
+  assert.deepEqual(titles(), ["Row 0", "Row 99", "Row 150", "Row 300"]);
+  const pageArgs = { allProjects: true, limit: 100 };
+  assert.deepEqual(requests("t3_thread_list"), [
+    { ...pageArgs, settled: false, snoozed: false },
+    pageArgs,
+    { ...pageArgs, cursor: 100 },
+    { ...pageArgs, cursor: 200 },
+    { ...pageArgs, cursor: 300 },
+  ]);
   const written = [...cache]
     .filter(([key]) => !activeKeys.has(key))
     .map(([, value]) => value)
     .join("");
-  assert.deepEqual(written.match(/thread-\d+/g), ["thread-0", "thread-100", "thread-200"]);
+  assert.deepEqual(written.match(/thread-\d+/g), ["thread-0", "thread-99", "thread-150", "thread-300"]);
 });
