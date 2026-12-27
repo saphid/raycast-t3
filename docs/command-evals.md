@@ -51,7 +51,11 @@ into a temporary directory and uses the same installed test tools.
 )
 ```
 
-The baseline scores 0/4 and exits 1. Source at `7ba972c` scores 4/4.
+The baseline scores 0/4 and exits 1. Source at `7ba972c` scored 4/4 with
+the tests at `36b4daa`. It scores 3/4 with the tests at `9a5dc66` because
+Environments reads local details twice when link discovery fails on refresh.
+Source at `9a5dc66` passes all four.
+
 To check the scoring, try each incomplete fix above in a disposable copy of
 the passing source. Only the corresponding case should fail. The first
 fixtures caught one of the four incomplete fixes. Clearing the project
@@ -62,3 +66,27 @@ The tests render the real commands and run the installed Raycast utility
 hooks. They replace the native Raycast API and the T3 adapter with in-memory
 fixtures in the test process. They measure patch behavior. They cannot
 reproduce a model session, native UI, network latency or a live server.
+
+## Replay Show Threads separately
+
+> Open Show Threads from a project and search for "old". Switch to Build box
+> and repeat the search. Keep both lists and searches in the selected project.
+> Show the project title and results from the selected machine.
+
+Score this task out of one point, separate from the original four.
+
+```sh
+node_modules/.bin/tsx --test --test-timeout=5000 \
+  --test-name-pattern='^Show Threads ' scripts/test-commands.mts
+```
+
+Both machines have project `p` and thread `older`, with different titles.
+The test checks the tool requests and the displayed results. In a disposable
+checkout, try each change separately in `src/components/ThreadList.tsx`.
+
+- Drop `projectId` from the search request.
+- Omit `...env` from the list request.
+- Omit `...env` from the search request.
+
+The tests at `9a5dc66` accepted all three synthetic mistakes. Each should
+now fail only the Show Threads test with a request assertion.
