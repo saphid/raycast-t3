@@ -249,6 +249,39 @@ test("Leaving Pinned stops paging when its pending read finishes", async () => {
   );
 });
 
+test("Projects keeps display and model defaults in cache without scripts, folders or remote URLs", async () => {
+  const model = { instanceId: "provider", model: "docs-model", options: [{ id: "level", value: "high" }] };
+  replies.set("t3_project_list", () => ({
+    projects: [
+      { id: "other", title: "Other" },
+      {
+        id: "docs",
+        title: "Docs",
+        workspaceRoot: "/fixtures/docs",
+        pinnedAt: "2026-01-01",
+        repositoryIdentity: { canonicalKey: "team/docs", locator: { remoteUrl: "https://example.invalid/docs" } },
+        defaultModelSelection: model,
+        scripts: [{ command: "npm test" }],
+        trackedFolders: [{ path: "handbook" }],
+      },
+    ],
+    nextCursor: null,
+  }));
+  await show(createElement(ProjectList));
+  const written = [...cache.values()].join("");
+  assert.match(written, /docs-model/);
+  assert.doesNotMatch(written, /npm test|handbook|example\.invalid/);
+  await show(null);
+  const pending = Promise.withResolvers();
+  replies.set("t3_project_list", () => pending.promise);
+  await show(createElement(ProjectList));
+  assert.deepEqual(titles(), ["Docs", "Other"]);
+  assert.equal(rows()[0].props.subtitle, "team/docs");
+  assert.deepEqual(rows()[0].props.keywords, ["/fixtures/docs"]);
+  await act(async () => pending.resolve({ projects: [], nextCursor: null }));
+  assert.deepEqual(titles(), []);
+});
+
 test("Closing Projects during the first page skips the next page", async () => {
   const pending = Promise.withResolvers<void>();
   replies.set("t3_project_list", async ({ cursor }) => {

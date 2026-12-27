@@ -77,6 +77,19 @@ export function useEnvironments() {
 
 type WireProject = Omit<Project, "pinned" | "archived"> & { pinnedAt?: string | null; archivedAt?: string | null };
 
+function projectForCache(project: WireProject): WireProject {
+  const { id, title, workspaceRoot, pinnedAt, archivedAt, repositoryIdentity, defaultModelSelection } = project;
+  return {
+    id,
+    title,
+    workspaceRoot,
+    pinnedAt,
+    archivedAt,
+    repositoryIdentity: repositoryIdentity && { canonicalKey: repositoryIdentity.canonicalKey },
+    defaultModelSelection,
+  };
+}
+
 export function useProjects(env: Record<string, unknown>, options: Options = {}) {
   const abortable = useRef<AbortController | null>(null);
   const result = useScoped(
@@ -93,7 +106,7 @@ export function useProjects(env: Record<string, unknown>, options: Options = {})
           limit: 100,
           ...(cursor === undefined ? {} : { cursor }),
         });
-        projects.push(...result.projects);
+        projects.push(...result.projects.map(projectForCache));
         cursor = result.nextCursor;
       }
       return { projects };
