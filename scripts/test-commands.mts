@@ -157,6 +157,44 @@ test("Environments reads local details once per open and refresh alongside an of
   checkDetails("3", beforeLinkFailure);
 });
 
+test("Environments shows each linked reply immediately and ignores late replies after Refresh", async () => {
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  let pending = first;
+  replies.set("t3_environment_links", () => ({
+    links: [
+      { environmentId: "slow", label: "Docs" },
+      { environmentId: "fast", label: "Build" },
+    ],
+  }));
+  replies.set("t3_environment_read", ({ environmentId }) => {
+    if (environmentId === "slow") return pending.promise;
+    if (environmentId === "fast") return { serverVersion: pending === first ? "1" : "2" };
+    return { environmentId: "local", label: "Studio" };
+  });
+
+  await show(createElement(Environments));
+  assert.deepEqual(titles(), ["Studio", "Docs", "Build"]);
+  assert.equal(rows()[2].findByProps({ title: "Version" }).props.text, "1");
+  assert.equal(view.root.findByType(List).props.isLoading, true);
+
+  pending = second;
+  await act(async () => rows()[2].findByProps({ title: "Refresh" }).props.onAction());
+  assert.equal(rows()[2].findByProps({ title: "Version" }).props.text, "2");
+  assert.equal(view.root.findByType(List).props.isLoading, true);
+  await act(async () => second.reject(new Error("Offline")));
+  assert.equal(rows()[1].findByProps({ title: "Unreachable" }).props.text, "Offline");
+  assert.equal(view.root.findByType(List).props.isLoading, false);
+  await act(async () => first.resolve({ serverVersion: "stale" }));
+  assert.equal(rows()[1].findByProps({ title: "Unreachable" }).props.text, "Offline");
+  assert.deepEqual(
+    requests("t3_environment_read")
+      .map((args) => args.environmentId ?? "local")
+      .sort(),
+    ["fast", "fast", "local", "local", "slow", "slow"],
+  );
+});
+
 test("Scheduled Tasks skips the project catalog for a scoped list and edit but loads it for creation", async () => {
   const projects = Array.from({ length: 201 }, (_, i) => ({
     id: String(i),
