@@ -46,7 +46,8 @@ export function ThreadList(props: ListProps) {
   return (
     <EnvironmentThreads
       key={environmentId}
-      {...props}
+      projectId={props.projectId}
+      projectTitle={environmentId === props.environmentId ? props.projectTitle : undefined}
       environmentId={environmentId}
       localEnvironmentId={localEnvironmentId}
       environments={environments}
@@ -95,8 +96,11 @@ function EnvironmentThreads(
     { ...env, query: search.trim(), limit: 50, ...(props.projectId ? { projectId: props.projectId } : {}) },
     { execute: searching },
   );
-  const { projects } = useProjects(env);
-  const projectTitle = (id: string) => projects.find((project) => project.id === id)?.title ?? "";
+  const { projects } = useProjects(env, { execute: !props.projectId || !props.projectTitle });
+  const projectTitle = (id: string) =>
+    id === props.projectId && props.projectTitle
+      ? props.projectTitle
+      : (projects.find((project) => project.id === id)?.title ?? "");
 
   // While Pinned loads, the cache can still return rows from the previous view.
   const threads = (listed.data?.threads ?? []).filter((thread) => view !== "pinned" || thread.pinned);
@@ -212,7 +216,10 @@ function EnvironmentThreads(
     />
   );
 
-  const title = [props.projectTitle, environments.length > 1 ? environmentLabel : undefined]
+  const title = [
+    props.projectId ? projectTitle(props.projectId) : undefined,
+    environments.length > 1 ? environmentLabel : undefined,
+  ]
     .filter(Boolean)
     .join(" · ");
   return (
