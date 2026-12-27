@@ -223,3 +223,40 @@ test("Pinned reads every page but caches only pins", async () => {
     .join("");
   assert.deepEqual(written.match(/thread-\d+/g), ["thread-0", "thread-99", "thread-150", "thread-300"]);
 });
+
+test("Leaving Pinned stops paging when its pending read finishes", async () => {
+  const pending = Promise.withResolvers<void>();
+  replies.set("t3_project_list", () => ({ projects: [], nextCursor: null }));
+  replies.set("t3_thread_list", async ({ settled, cursor }) => {
+    if (settled === false)
+      return { threads: [{ threadId: "active", title: "Active row", status: null }], nextCursor: null };
+    await pending.promise;
+    return {
+      threads: [{ threadId: "pin", title: "Pinned row", pinned: true, status: null }],
+      nextCursor: cursor === undefined ? 100 : null,
+    };
+  });
+  await show(createElement(ThreadList));
+  const switchView = (name: string) =>
+    act(async () => view.root.findByType(List).props.searchBarAccessory.props.onChange(name));
+  await switchView("pinned");
+  await switchView("active");
+  await act(async () => pending.resolve());
+  assert.deepEqual(titles(), ["Active row"]);
+  assert.deepEqual(
+    requests("t3_thread_list").filter((args) => args.settled === undefined),
+    [{ allProjects: true, limit: 100 }],
+  );
+});
+
+test("Closing Projects during the first page skips the next page", async () => {
+  const pending = Promise.withResolvers<void>();
+  replies.set("t3_project_list", async ({ cursor }) => {
+    await pending.promise;
+    return { projects: [{ id: "p", title: "Docs" }], nextCursor: cursor === undefined ? 100 : null };
+  });
+  await show(createElement(ProjectList));
+  await show(null);
+  await act(async () => pending.resolve());
+  assert.deepEqual(requests("t3_project_list"), [{ limit: 100 }]);
+});

@@ -1,5 +1,5 @@
 import { Action, ActionPanel, Alert, Icon, Keyboard, List, Toast, confirmAlert, showToast } from "@raycast/api";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { isActive, relativeTime, statusIcon, statusLabel } from "../lib/format";
 import { useEnvironments, useProjects, useScoped, useT3 } from "../lib/hooks";
@@ -71,13 +71,16 @@ function EnvironmentThreads(
   const [showingDetail, setShowingDetail] = useState(false);
 
   const scope = props.projectId ? { projectId: props.projectId } : { allProjects: true };
+  const abortable = useRef<AbortController | null>(null);
   const listed = useScoped(
     "threads",
     async (args: Record<string, unknown>, pinnedOnly: boolean) => {
+      const signal = abortable.current?.signal;
       const threads: Thread[] = [];
       let cursor: number | null | undefined;
       // Pinned has no server filter, so it reads every page; other views show the newest 100.
       for (let page = 0; page < (pinnedOnly ? 20 : 1); page++) {
+        signal?.throwIfAborted();
         const result = await t3<{ threads: Thread[]; nextCursor: number | null }>("t3_thread_list", {
           ...args,
           ...(cursor === undefined ? {} : { cursor }),
@@ -89,6 +92,7 @@ function EnvironmentThreads(
       return { threads };
     },
     [{ ...env, ...scope, ...VIEWS.find((entry) => entry.id === view)?.args, limit: 100 }, view === "pinned"],
+    { abortable },
   );
   const searching = search.trim().length > 0;
   const searched = useT3<{ matches: ThreadSearchMatch[] }>(

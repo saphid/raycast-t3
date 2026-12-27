@@ -1,5 +1,5 @@
 import { useCachedPromise } from "@raycast/utils";
-import type { DependencyList } from "react";
+import { type DependencyList, type RefObject, useRef } from "react";
 
 import { isToolMissing } from "./mcp";
 import { cacheScope, t3 } from "./t3";
@@ -16,7 +16,7 @@ export function useScoped<Args extends DependencyList, T>(
   name: string,
   fetch: (...args: Args) => Promise<T>,
   args: Args,
-  options: Options = {},
+  options: Options & { abortable?: RefObject<AbortController | null> } = {},
 ) {
   const scope = cacheScope();
   const result = useCachedPromise(
@@ -25,7 +25,11 @@ export function useScoped<Args extends DependencyList, T>(
       value: await fetch(...(JSON.parse(json) as Args)),
     }),
     [scope, name, JSON.stringify(args)],
-    { keepPreviousData: options.keepPreviousData ?? true, execute: options.execute ?? true },
+    {
+      keepPreviousData: options.keepPreviousData ?? true,
+      execute: options.execute ?? true,
+      abortable: options.abortable,
+    },
   );
   return { ...result, data: result.data?.scope === scope ? result.data.value : undefined };
 }
@@ -74,13 +78,16 @@ export function useEnvironments() {
 type WireProject = Omit<Project, "pinned" | "archived"> & { pinnedAt?: string | null; archivedAt?: string | null };
 
 export function useProjects(env: Record<string, unknown>, options: Options = {}) {
+  const abortable = useRef<AbortController | null>(null);
   const result = useScoped(
     "projects",
     async (args: Record<string, unknown>) => {
+      const signal = abortable.current?.signal;
       // The server pages at 100; a missing project must mean deleted, not past the first page.
       const projects: WireProject[] = [];
       let cursor: number | null | undefined;
       for (let page = 0; page < 50 && cursor !== null; page++) {
+        signal?.throwIfAborted();
         const result = await t3<{ projects: WireProject[]; nextCursor: number | null }>("t3_project_list", {
           ...args,
           limit: 100,
@@ -92,7 +99,7 @@ export function useProjects(env: Record<string, unknown>, options: Options = {})
       return { projects };
     },
     [env],
-    options,
+    { ...options, abortable },
   );
   const projects: Project[] = (result.data?.projects ?? []).map((project) => ({
     ...project,
