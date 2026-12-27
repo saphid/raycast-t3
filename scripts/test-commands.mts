@@ -16,6 +16,7 @@ registerHooks({
 });
 assert.equal(require.resolve("../src/lib/t3.ts"), require.resolve("./command-fixture.ts"));
 const { calls, replies, cache, List, Form } = require("./command-fixture.ts");
+const { ConnectionEmptyView } = require("../src/components/ConnectionEmptyView.tsx");
 const { ProjectList } = require("../src/components/ProjectList.tsx");
 const { WorkflowList } = require("../src/components/WorkflowList.tsx");
 const { ScheduledTaskList } = require("../src/components/ScheduledTaskList.tsx");
@@ -81,6 +82,47 @@ test("Workflows loads runs and questions when linked machines are unavailable", 
   );
 });
 
+test("Projects shows local rows before link discovery and switches machines when links arrive", async () => {
+  const local = Promise.withResolvers();
+  const links = Promise.withResolvers();
+  replies.set("t3_environment_read", () => local.promise);
+  replies.set("t3_environment_links", () => links.promise);
+  replies.set("t3_project_list", ({ environmentId }) => ({
+    projects: [{ id: "docs", title: environmentId === "linked" ? "Remote docs" : "Local docs" }],
+    nextCursor: null,
+  }));
+
+  await show(createElement(ProjectList));
+  assert.deepEqual(requests("t3_project_list"), []);
+  await act(async () => local.resolve({ environmentId: "local", label: "Studio" }));
+  assert.deepEqual(titles(), ["Local docs"]);
+  assert.deepEqual(requests("t3_project_list"), [{ limit: 100 }]);
+  await act(async () => links.resolve({ links: [{ environmentId: "linked", label: "Build box" }] }));
+  assert.deepEqual(titles(), ["Local docs"]);
+  await act(async () => rows()[0].findByProps({ title: "Build box" }).props.onAction());
+  assert.deepEqual(titles(), ["Remote docs"]);
+  assert.deepEqual(requests("t3_project_list"), [{ limit: 100 }, { environmentId: "linked", limit: 100 }]);
+});
+
+test("Projects can retry a local failure while link discovery is still pending", async () => {
+  const links = Promise.withResolvers();
+  replies.set("t3_environment_links", () => links.promise);
+  replies.set("t3_environment_read", () => {
+    throw new Error("Offline");
+  });
+  replies.set("t3_project_list", () => ({ projects: [{ id: "docs", title: "Docs" }], nextCursor: null }));
+  await show(createElement(ProjectList));
+  assert.equal(view.root.findByType(List.EmptyView).props.description, "Offline");
+  assert.deepEqual(requests("t3_project_list"), []);
+  replies.set("t3_environment_read", () => ({ environmentId: "local", label: "Studio" }));
+  await act(async () => {
+    view.root.findByType(ConnectionEmptyView).props.onRetry();
+  });
+  assert.deepEqual(titles(), ["Docs"]);
+  await act(async () => links.resolve({ links: [] }));
+  assert.deepEqual(requests("t3_project_list"), [{ limit: 100 }]);
+});
+
 test("Environments reads local details once per open and refresh alongside an offline machine", async () => {
   let version = "1";
   replies.set("t3_environment_links", () => ({
@@ -105,6 +147,14 @@ test("Environments reads local details once per open and refresh alongside an of
   version = "2";
   await act(async () => rows()[0].findByProps({ title: "Refresh" }).props.onAction());
   checkDetails("2", beforeRefresh);
+
+  const beforeLinkFailure = requests("t3_environment_read").length;
+  version = "3";
+  replies.set("t3_environment_links", () => {
+    throw new Error("Link discovery failed");
+  });
+  await act(async () => rows()[0].findByProps({ title: "Refresh" }).props.onAction());
+  checkDetails("3", beforeLinkFailure);
 });
 
 test("Scheduled Tasks skips the project catalog for a scoped list and edit but loads it for creation", async () => {

@@ -27,11 +27,10 @@ const PRESSURE_COLOR: Record<string, Color> = { none: Color.Green, elevated: Col
 const amount = (value: number | null, unit: string) => (value === null ? "Unavailable" : `${value}${unit}`);
 
 export default function Command() {
-  const { data, environments, localEnvironmentId, isLoading, error, revalidate } = useEnvironments();
-  // A failed refresh can leave a cached list without fresh local details.
-  const retryLocal = Boolean(error && data);
+  const { server, environments, localEnvironmentId, isLoading, error, revalidate } = useEnvironments();
+  const retryLocal = Boolean(server.error && server.data);
   const fallback = useT3<EnvironmentInfo>("t3_environment_read", {}, { execute: retryLocal });
-  const localInfo = retryLocal ? (fallback.error?.message ?? fallback.data) : data?.local;
+  const localInfo = retryLocal ? (fallback.error?.message ?? fallback.data) : server.data;
   const linkedIds = environments.filter((entry) => !entry.local).map((entry) => entry.environmentId);
   const details = useScoped(
     "machine-details",
