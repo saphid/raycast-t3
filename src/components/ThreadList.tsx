@@ -173,39 +173,41 @@ function EnvironmentThreads(
             ]
       }
       detail={
-        <List.Item.Detail
-          metadata={
-            <List.Item.Detail.Metadata>
-              <List.Item.Detail.Metadata.Label
-                title="Status"
-                text={statusLabel(thread.status)}
-                icon={statusIcon(thread.status)}
-              />
-              <List.Item.Detail.Metadata.Label title="Project" text={projectTitle(thread.projectId)} />
-              <List.Item.Detail.Metadata.Label title="Model" text={thread.model} />
-              <List.Item.Detail.Metadata.Label title="Provider" text={thread.providerInstanceId} />
-              <List.Item.Detail.Metadata.Label title="Permissions" text={thread.runtimeMode} />
-              <List.Item.Detail.Metadata.Label title="Mode" text={thread.interactionMode} />
-              {thread.snoozedUntil ? (
+        showingDetail ? (
+          <List.Item.Detail
+            metadata={
+              <List.Item.Detail.Metadata>
                 <List.Item.Detail.Metadata.Label
-                  title="Snoozed until"
-                  text={new Date(thread.snoozedUntil).toLocaleString()}
+                  title="Status"
+                  text={statusLabel(thread.status)}
+                  icon={statusIcon(thread.status)}
                 />
-              ) : null}
-              {(thread.pullRequests ?? []).map((pr) => (
-                <List.Item.Detail.Metadata.Link
-                  key={pr.url}
-                  title={pr.state ? `Pull request (${pr.state})` : "Pull request"}
-                  target={pr.url}
-                  text={`${pr.repository ?? ""}#${pr.number}`}
-                />
-              ))}
-              <List.Item.Detail.Metadata.Separator />
-              <List.Item.Detail.Metadata.Label title="Created" text={new Date(thread.createdAt).toLocaleString()} />
-              <List.Item.Detail.Metadata.Label title="Updated" text={new Date(thread.updatedAt).toLocaleString()} />
-            </List.Item.Detail.Metadata>
-          }
-        />
+                <List.Item.Detail.Metadata.Label title="Project" text={projectTitle(thread.projectId)} />
+                <List.Item.Detail.Metadata.Label title="Model" text={thread.model} />
+                <List.Item.Detail.Metadata.Label title="Provider" text={thread.providerInstanceId} />
+                <List.Item.Detail.Metadata.Label title="Permissions" text={thread.runtimeMode} />
+                <List.Item.Detail.Metadata.Label title="Mode" text={thread.interactionMode} />
+                {thread.snoozedUntil ? (
+                  <List.Item.Detail.Metadata.Label
+                    title="Snoozed until"
+                    text={new Date(thread.snoozedUntil).toLocaleString()}
+                  />
+                ) : null}
+                {(thread.pullRequests ?? []).map((pr) => (
+                  <List.Item.Detail.Metadata.Link
+                    key={pr.url}
+                    title={pr.state ? `Pull request (${pr.state})` : "Pull request"}
+                    target={pr.url}
+                    text={`${pr.repository ?? ""}#${pr.number}`}
+                  />
+                ))}
+                <List.Item.Detail.Metadata.Separator />
+                <List.Item.Detail.Metadata.Label title="Created" text={new Date(thread.createdAt).toLocaleString()} />
+                <List.Item.Detail.Metadata.Label title="Updated" text={new Date(thread.updatedAt).toLocaleString()} />
+              </List.Item.Detail.Metadata>
+            }
+          />
+        ) : undefined
       }
       actions={
         <ThreadActions
