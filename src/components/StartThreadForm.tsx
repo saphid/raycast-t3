@@ -45,14 +45,15 @@ export function StartThreadForm(props: { preset?: ThreadPreset; prompt?: string 
   // A saved preset can name a machine that has since been unlinked; say so instead of launching elsewhere.
   const environmentKnown = environments.some((entry) => entry.environmentId === environmentId);
   const env = envArg(environmentId, localEnvironmentId);
-  const ready = environmentKnown;
+  // Local reads need only the server ID. Submission still requires the complete machine list.
+  const canRead = environmentKnown || (!envError && !!localEnvironmentId && environmentId === localEnvironmentId);
 
-  const { projects, isLoading: loadingProjects } = useProjects(env, { execute: ready, keepPreviousData: false });
+  const { projects, isLoading: loadingProjects } = useProjects(env, { execute: canRead, keepPreviousData: false });
   const [projectId, setProjectId] = useState(preset.projectId ?? SCRATCH);
   const project = projects.find((entry) => entry.id === projectId);
   const projectMissing = projectId !== SCRATCH && !loadingProjects && !project;
 
-  const catalog = useModelCatalog(env, ready);
+  const catalog = useModelCatalog(env, canRead);
   const [chosenModel, setChosenModel] = useState<ModelChoice | undefined>(
     preset.model ? { instanceId: preset.instanceId, model: preset.model, options: preset.options ?? {} } : undefined,
   );

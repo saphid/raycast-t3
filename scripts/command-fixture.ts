@@ -30,7 +30,22 @@ export class Cache {
   }
 }
 
-export const environment = { launchType: "background" };
+export const environment = {
+  launchType: "background",
+  extensionName: "fixture",
+  ownerOrAuthorName: "fixture",
+  commandName: "start-thread",
+  assetsPath: process.cwd() + "/assets",
+};
+export const origin = () => "https://studio.invalid";
+export const getPreferenceValues = () => ({ openAfterStart: false });
+export const Detail = "Detail";
+export const Toast = { Style: { Failure: "failure" } };
+export const toastTitles: string[] = [];
+export async function showToast({ title }: { title: string }) {
+  toastTitles.push(title);
+  return { hide: async () => {} };
+}
 export const LaunchType = { Background: "background" };
 export const useNavigation = () => ({});
 export const Icon = {};
@@ -43,6 +58,7 @@ export const Action = Object.assign(() => null, {
   Open: "Open",
   CopyToClipboard: "Copy",
   Style: {},
+  CreateQuicklink: "Quicklink",
   SubmitForm: "SubmitForm",
 });
 export const ActionPanel = Object.assign(container(), { Section: "Group", Submenu: "Submenu" });
@@ -60,8 +76,9 @@ export const List = Object.assign(container(), {
   Dropdown: Object.assign(() => null, { Item: "Item" }),
 });
 export const Form = Object.assign(container(), {
+  Checkbox: "Checkbox",
   TextArea: "TextArea",
   TextField: "TextField",
-  Dropdown: Object.assign(container(), { Item: "Option" }),
+  Dropdown: Object.assign(container(), { Item: "Option", Section: "Section" }),
   TagPicker: Object.assign(container(), { Item: "Day" }),
 });
