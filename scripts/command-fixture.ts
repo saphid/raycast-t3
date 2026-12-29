@@ -65,3 +65,12 @@ export const Form = Object.assign(container(), {
   Dropdown: Object.assign(container(), { Item: "Option" }),
   TagPicker: Object.assign(container(), { Item: "Day" }),
 });
+
+export const origin = () => "fixture";
+export const LocalStorage = {
+  getItem: async (key: string) => cache.get(key),
+  setItem: async (key: string, value: string) => void cache.set(key, value),
+};
+export const Detail = Object.assign(({ actions }: { actions: ReactNode }) => actions, {
+  Metadata: Object.assign(container(), { Label: "Label", Link: "Link" }),
+});

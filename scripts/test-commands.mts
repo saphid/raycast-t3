@@ -390,3 +390,35 @@ test("Closing Projects during the first page skips the next page", async () => {
   await act(async () => pending.resolve());
   assert.deepEqual(requests("t3_project_list"), [{ limit: 100 }]);
 });
+
+test("Quick Ask launches one scratch thread and settles it only after completion", async () => {
+  const { default: QuickAsk } = require("../src/quick-ask.tsx");
+  const read = Promise.withResolvers();
+  replies.set("t3_thread_launch", () => ({ threadId: "answer", projectId: "scratch-project" }));
+  replies.set("t3_thread_read", () => read.promise);
+  replies.set("t3_thread_organize", () => ({}));
+  await show(createElement(QuickAsk, { arguments: { question: "  Check this  " } }));
+  const launches = requests("t3_thread_launch");
+  assert.equal(launches.length, 1);
+  assert.equal(launches[0].message, "Check this");
+  assert.equal(launches[0].scratch, true);
+  assert.equal(cache.get("quick-ask-project:fixture"), "scratch-project");
+  assert.deepEqual(requests("t3_thread_organize"), []);
+  await act(async () =>
+    read.resolve({
+      thread: { status: "completed" },
+      items: [
+        { type: "assistant_message", text: "First" },
+        { type: "assistant_message", text: "Final" },
+      ],
+    }),
+  );
+  assert.deepEqual(requests("t3_thread_organize"), [{ threadId: "answer", action: "settle" }]);
+  assert.equal(view.root.findByProps({ title: "Copy Answer" }).props.content, "Final");
+});
+
+test("Quick Ask ignores an empty argument", async () => {
+  const { default: QuickAsk } = require("../src/quick-ask.tsx");
+  await show(createElement(QuickAsk, { arguments: { question: " " } }));
+  assert.deepEqual(requests("t3_thread_launch"), []);
+});
