@@ -1,6 +1,14 @@
 import { Color, Icon, type Image } from "@raycast/api";
 
-import type { ThreadStatus } from "./types";
+import type { Project, ThreadStatus } from "./types";
+
+export function indexProjectTitles(projects: Project[]) {
+  const titles = new Map<string, string>();
+  for (const { id, title } of projects) {
+    if (!titles.has(id)) titles.set(id, title);
+  }
+  return titles;
+}
 
 export function statusIcon(status: ThreadStatus | null): Image.ImageLike {
   switch (status) {
