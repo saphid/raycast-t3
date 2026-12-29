@@ -48,22 +48,6 @@ export function StartThreadForm(props: { preset?: ThreadPreset; prompt?: string 
   const ready = environmentKnown;
 
   const { projects, isLoading: loadingProjects } = useProjects(env, { execute: ready, keepPreviousData: false });
-  const projectOptions = useMemo(
-    () =>
-      projects
-        .filter((entry) => !entry.archived)
-        .toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
-        .map((entry) => (
-          <Form.Dropdown.Item
-            key={entry.id}
-            value={entry.id}
-            title={entry.title}
-            icon={entry.pinned ? Icon.Pin : Icon.Folder}
-            keywords={[entry.workspaceRoot]}
-          />
-        )),
-    [projects],
-  );
   const [projectId, setProjectId] = useState(preset.projectId ?? SCRATCH);
   const project = projects.find((entry) => entry.id === projectId);
   const projectMissing = projectId !== SCRATCH && !loadingProjects && !project;
@@ -115,6 +99,23 @@ export function StartThreadForm(props: { preset?: ThreadPreset; prompt?: string 
   const quicklinkName = `T3: ${modelLabel}${project ? ` in ${project.title}` : ""}${
     environments.length > 1 && environmentLabel ? ` on ${environmentLabel}` : ""
   }`;
+
+  const projectOptions = useMemo(
+    () =>
+      projects
+        .filter((entry) => !entry.archived)
+        .toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
+        .map((entry) => (
+          <Form.Dropdown.Item
+            key={entry.id}
+            value={entry.id}
+            title={entry.title}
+            icon={entry.pinned ? Icon.Pin : Icon.Folder}
+            keywords={[entry.workspaceRoot]}
+          />
+        )),
+    [projects],
+  );
 
   function blocker(): string | undefined {
     if (envError) return envError.message;
