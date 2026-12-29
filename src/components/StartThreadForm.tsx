@@ -13,7 +13,7 @@ import {
   showToast,
 } from "@raycast/api";
 import { createDeeplink, showFailureToast } from "@raycast/utils";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { useEnvironments, useProjects } from "../lib/hooks";
 import { type LaunchedThread, type ThreadPreset, launchThread, newNonce, rememberPreset } from "../lib/launch";
@@ -48,6 +48,22 @@ export function StartThreadForm(props: { preset?: ThreadPreset; prompt?: string 
   const ready = environmentKnown;
 
   const { projects, isLoading: loadingProjects } = useProjects(env, { execute: ready, keepPreviousData: false });
+  const projectOptions = useMemo(
+    () =>
+      projects
+        .filter((entry) => !entry.archived)
+        .toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
+        .map((entry) => (
+          <Form.Dropdown.Item
+            key={entry.id}
+            value={entry.id}
+            title={entry.title}
+            icon={entry.pinned ? Icon.Pin : Icon.Folder}
+            keywords={[entry.workspaceRoot]}
+          />
+        )),
+    [projects],
+  );
   const [projectId, setProjectId] = useState(preset.projectId ?? SCRATCH);
   const project = projects.find((entry) => entry.id === projectId);
   const projectMissing = projectId !== SCRATCH && !loadingProjects && !project;
@@ -287,18 +303,7 @@ export function StartThreadForm(props: { preset?: ThreadPreset; prompt?: string 
             icon={projectMissing ? Icon.Warning : Icon.Folder}
           />
         ) : null}
-        {projects
-          .filter((entry) => !entry.archived)
-          .toSorted((a, b) => Number(b.pinned) - Number(a.pinned))
-          .map((entry) => (
-            <Form.Dropdown.Item
-              key={entry.id}
-              value={entry.id}
-              title={entry.title}
-              icon={entry.pinned ? Icon.Pin : Icon.Folder}
-              keywords={[entry.workspaceRoot]}
-            />
-          ))}
+        {projectOptions}
       </Form.Dropdown>
       <ModelDropdown catalog={catalog} value={model} onChange={setChosenModel} />
       <ModelOptionFields catalog={catalog} value={model} onChange={setChosenModel} />
