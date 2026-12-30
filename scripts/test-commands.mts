@@ -15,7 +15,8 @@ registerHooks({
   },
 });
 assert.equal(require.resolve("../src/lib/t3.ts"), require.resolve("./command-fixture.ts"));
-const { calls, replies, cache, List, Form } = require("./command-fixture.ts");
+const { calls, replies, cache, List, Form, toastTitles } = require("./command-fixture.ts");
+const { StartThreadForm } = require("../src/components/StartThreadForm.tsx");
 const { ConnectionEmptyView } = require("../src/components/ConnectionEmptyView.tsx");
 const { ProjectList } = require("../src/components/ProjectList.tsx");
 const { WorkflowList } = require("../src/components/WorkflowList.tsx");
@@ -50,12 +51,144 @@ const titles = () => rows().map((row) => row.props.title);
 const requests = (tool: string) => calls.filter((call) => call.tool === tool).map((call) => call.args);
 
 beforeEach(() => {
+  toastTitles.length = 0;
   calls.length = 0;
   cache.clear();
   replies.clear();
   replies.set("t3_environment_read", () => ({ environmentId: "local", label: "Studio" }));
   replies.set("t3_environment_links", () => ({ links: [] }));
 });
+
+function startChoices() {
+  replies.set("t3_project_list", ({ environmentId = "local" }) => ({
+    projects: [{ id: environmentId, title: "Docs", workspaceRoot: "/fixture" }],
+    nextCursor: null,
+  }));
+  replies.set("orchestrator_capabilities", ({ environmentId = "local" }) => ({
+    providers: [
+      {
+        providerInstanceId: "codex",
+        displayName: "Codex",
+        constraints: [],
+        models: [{ id: environmentId, label: "Synthetic" }],
+      },
+    ],
+  }));
+}
+
+function checkChoices(...machines: string[]) {
+  const targets = machines.map((id) => (id === "local" ? {} : { environmentId: id }));
+  assert.deepEqual(
+    requests("t3_project_list"),
+    targets.map((target) => ({ ...target, limit: 100 })),
+  );
+  assert.deepEqual(requests("orchestrator_capabilities"), targets);
+  const options = (id: string) =>
+    view.root
+      .findByProps({ id })
+      .findAllByType("Option")
+      .map((item) => item.props.value);
+  const selected = machines.at(-1);
+  assert.deepEqual(options("project"), selected ? ["", selected] : [""]);
+  assert.deepEqual(options("model"), selected ? ["codex\t" + selected] : []);
+  assert.deepEqual(requests("t3_thread_launch"), []);
+}
+
+async function checkBlocked(message: string) {
+  const actions = view.root
+    .findByType(Form)
+    .props.actions.props.children.filter((action) => action.type === "SubmitForm");
+  assert.equal(actions.length, 2);
+  for (const action of actions) await act(async () => action.props.onSubmit());
+  assert.deepEqual(toastTitles, [message, message]);
+  assert.deepEqual(requests("t3_thread_launch"), []);
+}
+
+test("Start Thread shows local choices while links hang but blocks both submit actions", async () => {
+  startChoices();
+  const local = Promise.withResolvers();
+  const links = Promise.withResolvers();
+  replies.set("t3_environment_read", () => local.promise);
+  replies.set("t3_environment_links", () => links.promise);
+  await show(createElement(StartThreadForm));
+  checkChoices();
+  await act(async () => local.resolve({ environmentId: "local", label: "Studio" }));
+  checkChoices("local");
+  assert.equal(view.root.findByType(Form).props.isLoading, true);
+  await checkBlocked("Still connecting to T3 Code");
+  await act(async () => links.resolve({ links: [{ environmentId: "linked", label: "Build box" }] }));
+  checkChoices("local");
+  assert.equal(view.root.findByType(Form).props.isLoading, false);
+  await act(async () => view.root.findByProps({ id: "environment" }).props.onChange("linked"));
+  checkChoices("local", "linked");
+  await act(async () => view.root.findByProps({ id: "environment" }).props.onChange("local"));
+  checkChoices("local", "linked", "local");
+});
+
+test("Start Thread retries late discovery failure and submits a local preset only on request", async () => {
+  startChoices();
+  const links = Promise.withResolvers();
+  replies.set("t3_environment_links", () => links.promise);
+  replies.set("t3_thread_launch", () => ({ threadId: "synthetic", projectId: "local" }));
+  await show(createElement(StartThreadForm, { preset: { environmentId: "local", projectId: "local" } }));
+  checkChoices("local");
+  await act(async () => view.root.findByProps({ id: "prompt" }).props.onChange("Synthetic prompt"));
+  await checkBlocked("Still connecting to T3 Code");
+  await act(async () => links.reject(new Error("Offline")));
+  const retry = view.root
+    .findByType("Detail")
+    .props.actions.props.children.find((item) => item?.props?.title === "Retry");
+  replies.set("t3_environment_links", () => ({ links: [{ environmentId: "linked", label: "Build box" }] }));
+  await act(async () => retry.props.onAction());
+  assert.equal(view.root.findByProps({ id: "prompt" }).props.value, "Synthetic prompt");
+  assert.deepEqual(requests("t3_thread_launch"), []);
+  const submit = view.root
+    .findByType(Form)
+    .props.actions.props.children.find((item) => item.props.title === "Start Thread");
+  await act(async () => submit.props.onSubmit());
+  const launches = requests("t3_thread_launch");
+  assert.equal(launches.length, 1);
+  assert.equal(launches[0].environmentId, undefined);
+  assert.equal(launches[0].projectId, "local");
+  assert.equal(launches[0].message, "Synthetic prompt");
+});
+
+for (const linked of [true, false]) {
+  test(`Start Thread waits for a ${linked ? "linked" : "missing"} preset without reading local choices`, async () => {
+    startChoices();
+    const links = Promise.withResolvers();
+    replies.set("t3_environment_links", () => links.promise);
+    await show(createElement(StartThreadForm, { preset: { environmentId: "linked" } }));
+    checkChoices();
+    await act(async () => links.resolve({ links: linked ? [{ environmentId: "linked", label: "Build box" }] : [] }));
+    if (linked) checkChoices("linked");
+    else {
+      checkChoices();
+      await checkBlocked("That machine is not linked. Pick an environment.");
+    }
+  });
+}
+
+for (const early of [true, false]) {
+  test(`Start Thread preserves link errors ${early ? "before" : "after"} local discovery`, async () => {
+    startChoices();
+    const local = Promise.withResolvers();
+    const links = Promise.withResolvers();
+    replies.set("t3_environment_read", () => local.promise);
+    replies.set("t3_environment_links", () => links.promise);
+    await show(createElement(StartThreadForm));
+    const fail = () => links.reject(new Error("Offline"));
+    if (early) await act(async () => fail());
+    await act(async () => local.resolve({ environmentId: "local", label: "Studio" }));
+    if (!early) {
+      checkChoices("local");
+      await act(async () => fail());
+    }
+    assert.match(view.root.findByType("Detail").props.markdown, /Offline/);
+    assert.equal(requests("t3_project_list").length, early ? 0 : 1);
+    assert.equal(requests("orchestrator_capabilities").length, early ? 0 : 1);
+  });
+}
 
 test("Workflows loads runs and questions when linked machines are unavailable", async () => {
   const local = Promise.withResolvers();
