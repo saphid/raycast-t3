@@ -195,6 +195,46 @@ test("Environments shows each linked reply immediately and ignores late replies 
   );
 });
 
+for (const Component of [ThreadList, ScheduledTaskList]) {
+  test(`${Component.name} uses the first delayed title and clears it when the next catalog fails`, async () => {
+    const pending = Promise.withResolvers();
+    replies.set("t3_environment_links", () => ({ links: [{ environmentId: "linked", label: "Build box" }] }));
+    replies.set("t3_project_list", ({ environmentId }) => {
+      if (environmentId === "linked") throw new Error("Offline");
+      return pending.promise;
+    });
+    const ids = ["docs", "missing"];
+    replies.set("t3_thread_list", () => ({
+      threads: ids.map((projectId) => ({ threadId: projectId, projectId, title: projectId, status: null })),
+      nextCursor: null,
+    }));
+    replies.set("list_scheduled_tasks", () => ({
+      tasks: ids.map((projectId) => ({
+        scheduledTaskId: projectId,
+        projectId,
+        title: projectId,
+        schedule: { type: "interval", everyMs: 60000 },
+      })),
+    }));
+    const subtitles = () => rows().map((row) => row.props.subtitle);
+    await show(createElement(Component));
+    assert.deepEqual(subtitles(), ["", ""]);
+    await act(async () =>
+      pending.resolve({
+        projects: [
+          { id: "docs", title: "First" },
+          { id: "docs", title: "Second" },
+        ],
+        nextCursor: null,
+      }),
+    );
+    assert.deepEqual(subtitles(), ["First", ""]);
+    await act(async () => rows()[0].findByProps({ title: "Build box" }).props.onAction());
+    assert.deepEqual(subtitles(), ["", ""]);
+    assert.deepEqual(requests("t3_project_list"), [{ limit: 100 }, { environmentId: "linked", limit: 100 }]);
+  });
+}
+
 test("Scheduled Tasks skips the project catalog for a scoped list and edit but loads it for creation", async () => {
   const projects = Array.from({ length: 201 }, (_, i) => ({
     id: String(i),

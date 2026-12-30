@@ -1,7 +1,7 @@
 import { Action, ActionPanel, Alert, Icon, Keyboard, List, Toast, confirmAlert, showToast } from "@raycast/api";
 import { type ReactNode, useRef, useState } from "react";
 
-import { isActive, relativeTime, statusIcon, statusLabel } from "../lib/format";
+import { indexProjectTitles, isActive, relativeTime, statusIcon, statusLabel } from "../lib/format";
 import { useEnvironments, useProjects, useScoped, useT3 } from "../lib/hooks";
 import { envArg, t3, threadUrl } from "../lib/t3";
 import type { Environment, Thread, ThreadSearchMatch } from "../lib/types";
@@ -101,10 +101,9 @@ function EnvironmentThreads(
     { execute: searching },
   );
   const { projects } = useProjects(env, { execute: !props.projectId || !props.projectTitle });
+  const projectTitles = indexProjectTitles(projects);
   const projectTitle = (id: string) =>
-    id === props.projectId && props.projectTitle
-      ? props.projectTitle
-      : (projects.find((project) => project.id === id)?.title ?? "");
+    id === props.projectId && props.projectTitle ? props.projectTitle : (projectTitles.get(id) ?? "");
 
   // While Pinned loads, the cache can still return rows from the previous view.
   const threads = (listed.data?.threads ?? []).filter((thread) => view !== "pinned" || thread.pinned);

@@ -14,7 +14,7 @@ import {
 } from "@raycast/api";
 import { useState } from "react";
 
-import { relativeTime } from "../lib/format";
+import { indexProjectTitles, relativeTime } from "../lib/format";
 import { useEnvironments, useProjects, useT3 } from "../lib/hooks";
 import { newNonce, requestKey } from "../lib/launch";
 import { envArg, t3, threadUrl } from "../lib/t3";
@@ -87,7 +87,7 @@ function EnvironmentTasks(
     ...(props.projectId ? { projectId: props.projectId } : {}),
   });
   const { projects } = useProjects(env, { execute: !props.projectId });
-  const projectTitle = (id: string) => projects.find((project) => project.id === id)?.title ?? "";
+  const projectTitles = indexProjectTitles(projects);
 
   const common = (
     <>
@@ -124,7 +124,7 @@ function EnvironmentTasks(
         <List.Item
           key={task.scheduledTaskId}
           title={task.title}
-          subtitle={props.projectId ? undefined : projectTitle(task.projectId)}
+          subtitle={props.projectId ? undefined : (projectTitles.get(task.projectId) ?? "")}
           icon={task.enabled ? Icon.Calendar : Icon.Pause}
           keywords={[task.prompt]}
           accessories={[
