@@ -1,5 +1,5 @@
 import { useCachedPromise } from "@raycast/utils";
-import { type DependencyList, type RefObject, useRef } from "react";
+import { type DependencyList, type RefObject, useMemo, useRef } from "react";
 
 import { isToolMissing } from "./mcp";
 import { cacheScope, t3 } from "./t3";
@@ -112,11 +112,16 @@ export function useProjects(env: Record<string, unknown>, options: Options = {})
     [env],
     { ...options, abortable },
   );
-  const projects: Project[] = (result.data?.projects ?? []).map((project) => ({
-    ...project,
-    pinned: Boolean(project.pinnedAt),
-    archived: Boolean(project.archivedAt),
-  }));
+  const rows = result.data?.projects;
+  const projects = useMemo<Project[]>(
+    () =>
+      (rows ?? []).map((project) => ({
+        ...project,
+        pinned: Boolean(project.pinnedAt),
+        archived: Boolean(project.archivedAt),
+      })),
+    [rows],
+  );
   return { ...result, projects };
 }
 

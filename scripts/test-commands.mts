@@ -430,3 +430,37 @@ test("Closing Projects during the first page skips the next page", async () => {
   await act(async () => pending.resolve());
   assert.deepEqual(requests("t3_project_list"), [{ limit: 100 }]);
 });
+
+test("Projects reuses rows across form edits and replaces them on refresh and machine changes", async () => {
+  const { useProjects } = require("../src/lib/hooks.ts");
+  let result;
+  function Picker({ env }) {
+    result = useProjects(env, { keepPreviousData: false });
+    return null;
+  }
+
+  const remote = Promise.withResolvers();
+  let archivedAt = null;
+  replies.set("t3_project_list", ({ environmentId }) =>
+    environmentId ? remote.promise : { projects: [{ id: "docs", title: "Docs", archivedAt }], nextCursor: null },
+  );
+  await show(createElement(Picker, { env: {} }));
+  // The first rerender can switch from the network result to the deserialized cache entry.
+  await show(createElement(Picker, { env: {} }));
+  const initial = result.projects;
+  assert.equal(initial[0].archived, false);
+  await show(createElement(Picker, { env: {} }));
+  assert.equal(result.projects, initial);
+  assert.equal(requests("t3_project_list").length, 1);
+
+  archivedAt = "2026-01-01";
+  await act(async () => {
+    await result.revalidate();
+  });
+  assert.equal(result.projects[0].archived, true);
+  await show(createElement(Picker, { env: { environmentId: "linked" } }));
+  assert.deepEqual(result.projects, []);
+  await act(async () => remote.resolve({ projects: [{ id: "docs", title: "Remote docs" }], nextCursor: null }));
+  assert.equal(result.projects[0].title, "Remote docs");
+  assert.equal(result.projects[0].archived, false);
+});
