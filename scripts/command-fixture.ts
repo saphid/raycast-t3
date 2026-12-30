@@ -51,7 +51,7 @@ export const List = Object.assign(container(), {
     ({ actions, detail }: { actions: ReactNode; detail: ReactNode }) => createElement(Fragment, null, actions, detail),
     {
       Detail: Object.assign(({ metadata }: { metadata: ReactNode }) => metadata, {
-        Metadata: Object.assign(container(), { Label: "Label", Separator: "Separator" }),
+        Metadata: Object.assign(container(), { Label: "Label", Link: "Link", Separator: "Separator" }),
       }),
     },
   ),

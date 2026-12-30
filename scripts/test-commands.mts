@@ -297,6 +297,7 @@ test("Show Threads keeps lists and searches on the selected project and machine"
   const list = { projectId: "p", settled: false, snoozed: false, limit: 100 };
   assert.deepEqual(requests("t3_thread_list"), [list]);
   assert.deepEqual(rows()[0].props.keywords, ["model", "Local docs"]);
+  await act(async () => rows()[0].findByProps({ title: "Toggle Details" }).props.onAction());
   assert.equal(view.root.findByProps({ title: "Project" }).props.text, "Local docs");
   await act(async () => view.root.findByType(List).props.onSearchTextChange("old"));
   const search = { projectId: "p", query: "old", limit: 50 };
@@ -307,6 +308,7 @@ test("Show Threads keeps lists and searches on the selected project and machine"
 
   await act(async () => rows()[0].findByProps({ title: "Build box" }).props.onAction());
   assert.deepEqual(requests("t3_thread_list"), [list, { ...list, environmentId: "linked" }]);
+  await act(async () => rows()[0].findByProps({ title: "Toggle Details" }).props.onAction());
   assert.equal(view.root.findByProps({ title: "Project" }).props.text, "Remote docs");
   assert.equal(view.root.findByType(List).props.navigationTitle, "Threads · Remote docs · Build box");
   await act(async () => view.root.findByType(List).props.onSearchTextChange("old"));
@@ -319,6 +321,43 @@ test("Show Threads keeps lists and searches on the selected project and machine"
   cache.clear();
   await show(createElement(ThreadList));
   assert.equal(rows()[0].props.subtitle, "Local docs");
+});
+
+test("Thread details follow the toggle during search even if the project catalog fails", async () => {
+  const catalog = Promise.withResolvers();
+  replies.set("t3_project_list", () => catalog.promise);
+  const url = "https://example.invalid/docs/pull/42";
+  const thread = {
+    threadId: "one",
+    projectId: "docs",
+    title: "Check links",
+    model: "model",
+    pinned: true,
+    status: "completed",
+    openPullRequestCount: 1,
+    pullRequests: [{ url, number: 42, repository: "docs", state: "open" }],
+  };
+  replies.set("t3_thread_list", () => ({ threads: [thread], nextCursor: null }));
+  replies.set("t3_thread_search", () => ({ matches: [thread] }));
+  await show(createElement(ThreadList));
+  const row = () => rows()[0];
+  const toggle = () => act(async () => row().findByProps({ title: "Toggle Details" }).props.onAction());
+  assert.ok(row().props.detail === undefined);
+  assert.equal(row().props.accessories[1].text, "1");
+  await act(async () => view.root.findByType(List).props.onSearchTextChange("links"));
+  assert.ok(row().props.detail === undefined);
+  await toggle();
+  await act(async () => catalog.reject(new Error("Offline")));
+  assert.equal(view.root.findByType(List).props.isShowingDetail, true);
+  assert.equal(row().props.accessories, undefined);
+  assert.equal(row().findByProps({ title: "Project" }).props.text, "");
+  const link = row().findByProps({ title: "Pull request (open)" });
+  assert.equal(link.props.target, url);
+  assert.equal(link.props.text, "docs#42");
+  await toggle();
+  assert.ok(row().props.detail === undefined);
+  assert.equal(row().props.accessories[0].tooltip, "Pinned");
+  assert.equal(row().findByProps({ title: "Copy Thread ID" }).props.content, "one");
 });
 
 test("Pinned reads every page but caches only pins", async () => {
