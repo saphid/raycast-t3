@@ -82,3 +82,6 @@ export const Form = Object.assign(container(), {
   Dropdown: Object.assign(container(), { Item: "Option", Section: "Section" }),
   TagPicker: Object.assign(container(), { Item: "Day" }),
 });
+
+export const LocalStorage = { setItem: async () => undefined };
+export const popToRoot = async () => undefined;

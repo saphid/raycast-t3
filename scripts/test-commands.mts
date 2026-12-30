@@ -125,6 +125,34 @@ test("Start Thread shows local choices while links hang but blocks both submit a
   checkChoices("local", "linked", "local");
 });
 
+test("Start Thread retries late discovery failure and submits a local preset only on request", async () => {
+  startChoices();
+  const links = Promise.withResolvers();
+  replies.set("t3_environment_links", () => links.promise);
+  replies.set("t3_thread_launch", () => ({ threadId: "synthetic", projectId: "local" }));
+  await show(createElement(StartThreadForm, { preset: { environmentId: "local", projectId: "local" } }));
+  checkChoices("local");
+  await act(async () => view.root.findByProps({ id: "prompt" }).props.onChange("Synthetic prompt"));
+  await checkBlocked("Still connecting to T3 Code");
+  await act(async () => links.reject(new Error("Offline")));
+  const retry = view.root
+    .findByType("Detail")
+    .props.actions.props.children.find((item) => item?.props?.title === "Retry");
+  replies.set("t3_environment_links", () => ({ links: [{ environmentId: "linked", label: "Build box" }] }));
+  await act(async () => retry.props.onAction());
+  assert.equal(view.root.findByProps({ id: "prompt" }).props.value, "Synthetic prompt");
+  assert.deepEqual(requests("t3_thread_launch"), []);
+  const submit = view.root
+    .findByType(Form)
+    .props.actions.props.children.find((item) => item.props.title === "Start Thread");
+  await act(async () => submit.props.onSubmit());
+  const launches = requests("t3_thread_launch");
+  assert.equal(launches.length, 1);
+  assert.equal(launches[0].environmentId, undefined);
+  assert.equal(launches[0].projectId, "local");
+  assert.equal(launches[0].message, "Synthetic prompt");
+});
+
 for (const linked of [true, false]) {
   test(`Start Thread waits for a ${linked ? "linked" : "missing"} preset without reading local choices`, async () => {
     startChoices();
